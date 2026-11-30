@@ -26,6 +26,13 @@ _modelo_detoxify = None
 _bloqueo_modelo = threading.Lock()
 
 
+def detalle_error_tecnico() -> str:
+    return (
+        "Falla técnica durante la evaluación automática; "
+        "el comentario quedó pendiente por seguridad."
+    )
+
+
 class EvaluacionSolicitud(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

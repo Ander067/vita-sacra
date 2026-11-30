@@ -120,12 +120,20 @@ $consultaPendientes = $mysqli->prepare(
         c.fecha,
         u.nom_usr AS usuario,
         b.id_blog,
-        b.titulo AS publicacion
+        b.titulo AS publicacion,
+        em.resultado AS motivo_resultado,
+        em.detalle AS motivo_detalle
      FROM comentarios c
      INNER JOIN usuario u
         ON u.id_usr = c.usr_id
      INNER JOIN blog b
         ON b.id_blog = c.blog_id
+     LEFT JOIN evaluaciones_moderacion em
+        ON em.id_evaluacion = (
+            SELECT MAX(em_reciente.id_evaluacion)
+            FROM evaluaciones_moderacion em_reciente
+            WHERE em_reciente.com_id = c.id_com
+        )
      WHERE c.estatus = 2
      ORDER BY c.fecha ASC, c.id_com ASC
      LIMIT 100"
@@ -244,6 +252,54 @@ require_once __DIR__ . '/componentes/cabecera.php';
                                     );
                                 ?>
                             </p>
+
+                            <?php
+                            $resultadoMotivo = trim(
+                                (string)($comentario['motivo_resultado'] ?? '')
+                            );
+                            $detalleMotivo = trim(
+                                (string)($comentario['motivo_detalle'] ?? '')
+                            );
+
+                            $detalleTecnico = (
+                                $detalleMotivo === ''
+                                || stripos(
+                                    $detalleMotivo,
+                                    'Falla técnica'
+                                ) !== false
+                                || stripos(
+                                    $detalleMotivo,
+                                    'Error durante'
+                                ) !== false
+                                || stripos(
+                                    $detalleMotivo,
+                                    'no está configurada'
+                                ) !== false
+                                || stripos(
+                                    $detalleMotivo,
+                                    'no respondió'
+                                ) !== false
+                            );
+
+                            if ($detalleTecnico):
+                            ?>
+                                <p>
+                                    <strong>Motivo:</strong>
+                                    Falla técnica o servicio no disponible;
+                                    revisión conservadora pendiente.
+                                </p>
+                            <?php else: ?>
+                                <p>
+                                    <strong>Motivo:</strong>
+                                    <?php
+                                    echo escaparModeracionComentarios(
+                                        $resultadoMotivo === 'bloqueado'
+                                            ? 'Contenido con nivel alto de riesgo.'
+                                            : 'Posible contenido que requiere revisión humana.'
+                                    );
+                                    ?>
+                                </p>
+                            <?php endif; ?>
 
                             <p>
                                 <?php

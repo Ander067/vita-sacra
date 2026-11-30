@@ -587,6 +587,7 @@
     var calibracionActual = null;
     var historialMirada = [];
     var miradaSuavizada = null;
+    var ultimaActualizacionMirada = 0;
     var rostroDetectadoAnteriormente = null;
     var elementoSeleccionadoOcular = null;
     var detectorGestosOculares = null;
@@ -632,7 +633,7 @@
             var instrucciones = document.createElement('span');
             instrucciones.id = 'instrucciones-calibracion-ocular';
             instrucciones.className = 'solo-lectores';
-            instrucciones.textContent = 'Requiere activar la cámara con consentimiento. Mantén la mirada estable en cada punto y haz dos parpadeos para registrarlo.';
+            instrucciones.textContent = 'Requiere activar la cámara con consentimiento. Usa buena iluminación, centra el rostro y mantén la cabeza y la distancia constantes; mira cada punto solo con los ojos y haz dos parpadeos cuando esté estable.';
             document.body.appendChild(instrucciones);
         }
     }
@@ -647,11 +648,11 @@
         dialogo.setAttribute('aria-labelledby', 'titulo-consentimiento-ocular');
         dialogo.innerHTML =
             '<h2 id="titulo-consentimiento-ocular">Consentimiento para seguimiento ocular</h2>' +
-            '<p>La cámara estima la mirada y algunos movimientos de cabeza en este dispositivo. No es un control clínico ni preciso; la iluminación, la cámara y la postura pueden afectar los resultados.</p>' +
+            '<p>La cámara estima la mirada y algunos movimientos de cabeza en este dispositivo. Una webcam RGB no equivale a un eye tracker dedicado y puede ser imprecisa; la iluminación, la cámara y la postura afectan los resultados.</p>' +
             '<ul>' +
             '<li>Las imágenes, el rostro, el iris, los puntos faciales y la estimación de mirada se procesan solo de forma local y temporal; no se guardan ni se envían.</li>' +
             '<li>El modelo se descarga para funcionar en el navegador. No se usa audio.</li>' +
-            '<li>Calibra en esta página. Mantén la cabeza cómoda y neutra al terminar: dos parpadeos seleccionan el control señalado, asentir deliberadamente lo confirma y negar deliberadamente cancela o vuelve.</li>' +
+            '<li>Calibra en esta página con buena luz, el rostro centrado y la cabeza a una distancia y postura constantes. Mantén esa postura al usarlo: dos parpadeos seleccionan el control señalado, asentir deliberadamente lo confirma y negar deliberadamente cancela o vuelve.</li>' +
             '<li>La preferencia puede guardarse, pero la cámara nunca se inicia sola: tendrás que aceptar este consentimiento cada vez. Al desactivarla o salir de la página se detienen la cámara y el modelo.</li>' +
             '</ul>' +
             '<div class="acciones-consentimiento">' +
@@ -838,20 +839,21 @@
             punto: punto,
             indice: 0,
             objetivos: [
-                { x: 0.1, y: 0.1 },
+                { x: 0.05, y: 0.05 },
                 { x: 0.5, y: 0.1 },
-                { x: 0.9, y: 0.1 },
-                { x: 0.9, y: 0.5 },
-                { x: 0.9, y: 0.9 },
+                { x: 0.95, y: 0.05 },
+                { x: 0.95, y: 0.5 },
+                { x: 0.95, y: 0.95 },
                 { x: 0.5, y: 0.9 },
-                { x: 0.1, y: 0.9 },
-                { x: 0.1, y: 0.5 },
+                { x: 0.05, y: 0.95 },
+                { x: 0.05, y: 0.5 },
                 { x: 0.5, y: 0.5 }
             ],
             muestras: []
         };
         historialMirada = [];
         miradaSuavizada = null;
+        ultimaActualizacionMirada = 0;
         puntosCalibracion = null;
         if (detectorGestosOculares) detectorGestosOculares.restablecer();
         ojosAbiertosConsecutivos = 0;
@@ -1203,14 +1205,19 @@
                                 var miradaFiltrada = utilidadesGestosOculares
                                     ? utilidadesGestosOculares.medianaMirada(historialMirada.slice(-5))
                                     : mirada;
-                                miradaSuavizada = miradaSuavizada
-                                    ? { x: miradaSuavizada.x * 0.65 + miradaFiltrada.x * 0.35, y: miradaSuavizada.y * 0.65 + miradaFiltrada.y * 0.35 }
-                                    : miradaFiltrada;
-
-                                var posicion = utilidadesGestosOculares.mapearMirada(miradaSuavizada, puntosCalibracion);
+                                var posicion = utilidadesGestosOculares.mapearMirada(miradaFiltrada, puntosCalibracion);
                                 if (posicion && cursorOcular) {
-                                    var siguienteX = window.innerWidth * posicion.x;
-                                    var siguienteY = window.innerHeight * posicion.y;
+                                    var transcurrido = ultimaActualizacionMirada
+                                        ? ahora - ultimaActualizacionMirada
+                                        : 60;
+                                    miradaSuavizada = utilidadesGestosOculares.suavizarMirada(
+                                        miradaSuavizada,
+                                        posicion,
+                                        transcurrido
+                                    );
+                                    ultimaActualizacionMirada = ahora;
+                                    var siguienteX = window.innerWidth * miradaSuavizada.x;
+                                    var siguienteY = window.innerHeight * miradaSuavizada.y;
                                     var actualX = parseFloat(cursorOcular.style.left);
                                     var actualY = parseFloat(cursorOcular.style.top);
                                     if (!Number.isFinite(actualX) || Math.abs(siguienteX - actualX) >= 4) {
@@ -1221,6 +1228,11 @@
                                     }
                                     cursorOcular.style.display = 'block';
                                 }
+                            } else {
+                                historialMirada = [];
+                                miradaSuavizada = null;
+                                ultimaActualizacionMirada = 0;
+                                if (cursorOcular) cursorOcular.style.display = 'none';
                             }
                             if (detectorGestosOculares && puntosCalibracion && !calibracionActual) {
                                 var gesto = detectorGestosOculares.observar(
@@ -1233,6 +1245,7 @@
                         } else if (!tieneRostro) {
                             historialMirada = [];
                             miradaSuavizada = null;
+                            ultimaActualizacionMirada = 0;
                             parpadeoAnterior = false;
                             ojosAbiertosConsecutivos = 0;
                             if (detectorGestosOculares) detectorGestosOculares.restablecer();
@@ -1372,6 +1385,7 @@
         parpadeosRapidos = [];
         historialMirada = [];
         miradaSuavizada = null;
+        ultimaActualizacionMirada = 0;
         rostroDetectadoAnteriormente = null;
         detectorGestosOculares = null;
         ojosAbiertosConsecutivos = 0;

@@ -126,8 +126,27 @@ export function mapearMirada(mirada, calibracion) {
     var x = mirada.x * calibracion.x[0] + mirada.y * calibracion.x[1] + calibracion.x[2];
     var y = mirada.x * calibracion.y[0] + mirada.y * calibracion.y[1] + calibracion.y[2];
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    x = Math.round(x * 1000000) / 1000000;
+    y = Math.round(y * 1000000) / 1000000;
     return {
         x: Math.max(0.03, Math.min(0.97, x)),
         y: Math.max(0.03, Math.min(0.97, y))
+    };
+}
+
+export function suavizarMirada(anterior, siguiente, milisegundos) {
+    if (!siguiente || !Number.isFinite(siguiente.x) || !Number.isFinite(siguiente.y)) return null;
+    if (!anterior || !Number.isFinite(anterior.x) || !Number.isFinite(anterior.y)) {
+        return { x: siguiente.x, y: siguiente.y };
+    }
+
+    var distancia = Math.hypot(siguiente.x - anterior.x, siguiente.y - anterior.y);
+    var alphaPorMuestra = distancia > 0.12 ? 0.78 : distancia > 0.04 ? 0.5 : 0.25;
+    var tiempo = Number.isFinite(milisegundos) ? Math.max(0, Math.min(250, milisegundos)) : 60;
+    if (tiempo >= 250) return { x: siguiente.x, y: siguiente.y };
+    var alpha = 1 - Math.pow(1 - alphaPorMuestra, tiempo / 60);
+    return {
+        x: anterior.x + (siguiente.x - anterior.x) * alpha,
+        y: anterior.y + (siguiente.y - anterior.y) * alpha
     };
 }
