@@ -4,7 +4,8 @@ import {
     crearDetectorGestos,
     mapearMirada,
     miradaEstable,
-    medianaMirada
+    medianaMirada,
+    suavizarMirada
 } from '../Recursos/Scripts/gestos-ocular.mjs';
 
 function frames(detector, pose, inicio, cantidad, paso) {
@@ -63,4 +64,23 @@ test('maps gaze coordinates through calibration and clamps them to the screen ma
         { x: 1, y: 1 },
         { x: [1, 0, 0.2], y: [0, 1, -1.2] }
     ), { x: 0.97, y: 0.03 });
+});
+
+test('smooths small gaze jitter but responds faster to deliberate large movements', function () {
+    var actual = { x: 0.5, y: 0.5 };
+    var jitter = suavizarMirada(actual, { x: 0.51, y: 0.49 }, 60);
+    var intentional = suavizarMirada(actual, { x: 0.8, y: 0.8 }, 60);
+
+    assert.ok(jitter.x > actual.x && jitter.x < 0.51);
+    assert.ok(jitter.y < actual.y && jitter.y > 0.49);
+    assert.ok(intentional.x > 0.7);
+    assert.ok(intentional.y > 0.7);
+});
+
+test('does not smooth across a long tracking pause or accept invalid gaze points', function () {
+    assert.deepEqual(
+        suavizarMirada({ x: 0.5, y: 0.5 }, { x: 0.8, y: 0.7 }, 1000),
+        { x: 0.8, y: 0.7 }
+    );
+    assert.equal(suavizarMirada({ x: 0.5, y: 0.5 }, { x: NaN, y: 0.7 }, 60), null);
 });

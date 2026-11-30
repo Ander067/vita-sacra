@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from security.auth import obtener_usuario_actual, verificar_roles
-from routers.moderacion_texto import evaluar_texto
+from routers.moderacion_texto import detalle_error_tecnico, evaluar_texto
 
 
 router = APIRouter(
@@ -389,7 +389,7 @@ def registrar_comentario(
             resultado_moderacion = evaluacion.resultado
             detalle_moderacion = evaluacion.motivo
 
-        except Exception as error:
+        except Exception:
             logger.exception(
                 "No fue posible evaluar el texto del comentario"
             )
@@ -397,9 +397,7 @@ def registrar_comentario(
             estatus = 2
             contenido_moderado = contenido
             resultado_moderacion = "marcado"
-            detalle_moderacion = (
-                f"Error durante la evaluación automática: {str(error)}"
-            )
+            detalle_moderacion = detalle_error_tecnico()
 
         resultado = db.execute(
             text("""
@@ -556,7 +554,7 @@ async def registrar_comentario_multimedia(
             resultado_moderacion = evaluacion.resultado
             detalle_moderacion = evaluacion.motivo
 
-        except Exception as error:
+        except Exception:
             logger.exception(
                 "No fue posible evaluar el texto del comentario multimedia"
             )
@@ -564,9 +562,7 @@ async def registrar_comentario_multimedia(
             estatus = 2
             contenido_moderado = contenido
             resultado_moderacion = "marcado"
-            detalle_moderacion = (
-                f"Error durante la evaluación automática: {str(error)}"
-            )
+            detalle_moderacion = detalle_error_tecnico()
 
         recurso_catalogo = None
 
