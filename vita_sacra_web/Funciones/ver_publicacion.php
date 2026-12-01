@@ -104,6 +104,26 @@ function rutaDetallePublicacion($ruta): string
         . implode('/', array_map('rawurlencode', $partes));
 }
 
+function rutaFotoPerfilDetalle($ruta): string
+{
+    if (
+        !is_string($ruta)
+        || !preg_match('#^/usuarios/fotos/[0-9a-f]{32}\.jpg$#D', trim($ruta))
+    ) {
+        return '';
+    }
+
+    $url = obtenerRutaApiFotoPerfil() . trim($ruta);
+
+    if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        return '';
+    }
+
+    $esquema = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+
+    return in_array($esquema, ['http', 'https'], true) ? $url : '';
+}
+
 function urlApoyoAutorDetalle($url): string
 {
     if (
@@ -311,7 +331,8 @@ if ($publicacion) {
             cp.comentario,
             cp.fecha,
             cp.com_padre_id,
-            u.nom_usr AS usuario
+            u.nom_usr AS usuario,
+            u.foto_perfil_url
          FROM comentarios_publicos cp
          LEFT JOIN usuario u
             ON u.id_usr = cp.usr_id
@@ -938,12 +959,27 @@ $urlApoyoAutor = $publicacion
                                     (string)($comentario['usuario'] ?? 'Usuario');
                                 $letraComentario =
                                     mb_substr(trim($nombreComentario), 0, 1, 'UTF-8');
+                                $fotoComentario =
+                                    rutaFotoPerfilDetalle($comentario['foto_perfil_url'] ?? null);
                                 ?>
                                 <article class="comentario-youtube">
                                     <span
                                         class="comentario-youtube__avatar"
-                                        aria-hidden="true"
-                                    ><?php echo escaparDetallePublicacion(strtoupper($letraComentario)); ?></span>
+                                        role="img"
+                                        aria-label="<?php echo escaparDetallePublicacion('Foto de perfil de ' . $nombreComentario); ?>"
+                                    >
+                                        <span aria-hidden="true"><?php echo escaparDetallePublicacion(strtoupper($letraComentario)); ?></span>
+                                        <?php if ($fotoComentario !== ''): ?>
+                                            <img
+                                                class="comentario-youtube__imagen"
+                                                src="<?php echo escaparDetallePublicacion($fotoComentario); ?>"
+                                                alt=""
+                                                aria-hidden="true"
+                                                loading="lazy"
+                                                decoding="async"
+                                            >
+                                        <?php endif; ?>
+                                    </span>
                                     <div>
                                         <div class="comentario-youtube__cabecera">
                                             <strong>

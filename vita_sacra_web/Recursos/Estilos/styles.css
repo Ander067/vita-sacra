@@ -1573,6 +1573,8 @@ body.texto-muy-grande .tarjeta {
 }
 
 .comentario-youtube__avatar {
+    position: relative;
+    overflow: hidden;
     display: inline-flex;
     width: 44px;
     height: 44px;
@@ -1582,6 +1584,15 @@ body.texto-muy-grande .tarjeta {
     background: var(--azul-claro);
     color: var(--azul-oscuro);
     font-weight: 800;
+}
+
+.comentario-youtube__imagen {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
 }
 
 .comentario-youtube__cabecera {

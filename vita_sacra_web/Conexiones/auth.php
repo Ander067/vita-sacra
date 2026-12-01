@@ -21,6 +21,19 @@ if (!defined('RUTA_WEB')) {
     define('RUTA_WEB', $rutaWeb);
 }
 
+function obtenerRutaApiFotoPerfil(): string
+{
+    $rutaApi = $_ENV['VITA_SACRA_API_URL']
+        ?? $_SERVER['VITA_SACRA_API_URL']
+        ?? getenv('VITA_SACRA_API_URL');
+
+    if (!is_string($rutaApi) || trim($rutaApi) === '') {
+        return 'http://127.0.0.1:8000';
+    }
+
+    return rtrim(trim($rutaApi), '/');
+}
+
 if (!defined('TIEMPO_SESION')) {
     define('TIEMPO_SESION', 1800);
 }

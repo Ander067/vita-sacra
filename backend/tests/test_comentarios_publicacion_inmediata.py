@@ -69,7 +69,54 @@ class _DbSticker(_BasePrueba):
         raise AssertionError(f"Consulta no esperada: {sql}")
 
 
+class _ResultadoFilas:
+    def __init__(self, filas):
+        self.filas = filas
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self.filas
+
+
+class _DbConsultaComentarios:
+    def execute(self, consulta, parametros=None):
+        sql = str(consulta).lower()
+        if "select id_blog" in sql:
+            return _Resultado(first=(7,))
+        if "from comentarios c" in sql:
+            fila = {
+                "id_com": 12,
+                "comentario": "Hola",
+                "fecha": "2026-01-01 10:00:00",
+                "com_padre_id": None,
+                "autor": "Alba",
+            }
+            if "u.foto_perfil_url" in sql:
+                fila["foto_perfil_url"] = (
+                    "/usuarios/fotos/"
+                    "0123456789abcdef0123456789abcdef.jpg"
+                )
+            return _ResultadoFilas([fila])
+        if "from comentario_recursos cr" in sql:
+            return _ResultadoFilas([])
+        raise AssertionError(f"Consulta no esperada: {sql}")
+
+
 class ComentariosPublicacionInmediataPruebas(unittest.IsolatedAsyncioTestCase):
+    def test_comentarios_publicos_incluyen_ruta_de_foto_del_autor(self):
+        respuesta = comentarios.consultar_comentarios(
+            id_blog=7,
+            db=_DbConsultaComentarios(),
+        )
+
+        self.assertEqual(
+            respuesta[0]["foto_perfil_url"],
+            "/usuarios/fotos/0123456789abcdef0123456789abcdef.jpg",
+        )
+        self.assertEqual(respuesta[0]["adjuntos"], [])
+
     def test_comentario_de_texto_se_publica_sin_evaluacion_automatica(self):
         db = _DbComentario()
 
