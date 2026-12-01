@@ -5,6 +5,7 @@ import '../config/api_config.dart';
 import '../models/usuario.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import 'aviso_privacidad_view.dart';
 import 'configuracion_view.dart';
 import 'guardados_view.dart';
 import 'login_view.dart';
@@ -140,22 +141,11 @@ class _PerfilViewState extends State<PerfilView> {
     );
   }
 
-  void _mostrarPrivacidad() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Privacidad y protección de datos'),
-        content: const Text(
-          'El aviso oficial de privacidad aún no está disponible. '
-          'Cuando se integre, se mostrará aquí sin sustituir el documento '
-          'oficial por texto provisional.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Entendido'),
-          ),
-        ],
+  Future<void> _mostrarPrivacidad() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => const AvisoPrivacidadView(),
       ),
     );
   }
