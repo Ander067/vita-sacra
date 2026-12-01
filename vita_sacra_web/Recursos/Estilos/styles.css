@@ -1212,7 +1212,7 @@ body.texto-muy-grande .tarjeta {
         width: 236px;
         min-height: 100vh;
         grid-template-columns: 1fr;
-        grid-template-rows: 86px minmax(0, 1fr) auto;
+        grid-template-rows: 86px minmax(min-content, 1fr) auto;
         align-content: start;
         align-items: start;
         gap: 18px;
