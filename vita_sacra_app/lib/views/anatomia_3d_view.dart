@@ -7,7 +7,7 @@ import 'detalle_publicacion_view.dart';
 
 class ModeloAnatomico {
   final int idRecurso;
-  final int idBlog;
+  final int? idBlog;
   final String titulo;
   final String url;
   final String tituloPublicacion;
@@ -31,7 +31,7 @@ class ModeloAnatomico {
   factory ModeloAnatomico.fromJson(Map<String, dynamic> json) {
     return ModeloAnatomico(
       idRecurso: int.tryParse('${json['id_recurso']}') ?? 0,
-      idBlog: int.tryParse('${json['id_blog']}') ?? 0,
+      idBlog: int.tryParse('${json['id_blog']}'),
       titulo: (json['titulo'] ?? '').toString().trim(),
       url: (json['url'] ?? '').toString().trim(),
       tituloPublicacion: (json['titulo_publicacion'] ?? '').toString().trim(),
@@ -89,7 +89,7 @@ class _Anatomia3DViewState extends State<Anatomia3DView> {
   }
 
   String _claveModelo(ModeloAnatomico modelo) {
-    return '${modelo.idBlog}:${modelo.idRecurso}';
+    return '${modelo.idBlog ?? 'sin-publicacion'}:${modelo.idRecurso}';
   }
 
   Future<void> _cargarModelos() async {
@@ -151,7 +151,8 @@ class _Anatomia3DViewState extends State<Anatomia3DView> {
           Map<String, dynamic>.from(registro),
         );
 
-        if (modelo.idRecurso <= 0 || modelo.idBlog <= 0) {
+        if (modelo.idRecurso <= 0 ||
+            (modelo.idBlog != null && modelo.idBlog! <= 0)) {
           throw const ApiException(
             'Un modelo no contiene identificadores validos.',
           );
@@ -333,7 +334,7 @@ class _Anatomia3DViewState extends State<Anatomia3DView> {
         : 'Modelos de la publicacion';
 
     final String descripcion = _esBiblioteca
-        ? 'Explora modelos GLB aprobados asociados a publicaciones educativas.'
+        ? 'Explora modelos GLB aprobados y sus publicaciones asociadas.'
         : 'Modelos GLB aprobados asociados a este contenido educativo.';
 
     return Row(
@@ -660,11 +661,12 @@ class _Anatomia3DViewState extends State<Anatomia3DView> {
                 icon: const Icon(Icons.link_outlined),
                 label: const Text('Copiar enlace'),
               ),
-              OutlinedButton.icon(
-                onPressed: () => _abrirPublicacion(modelo.idBlog),
-                icon: const Icon(Icons.article_outlined),
-                label: const Text('Ver publicacion'),
-              ),
+              if (modelo.idBlog != null)
+                OutlinedButton.icon(
+                  onPressed: () => _abrirPublicacion(modelo.idBlog!),
+                  icon: const Icon(Icons.article_outlined),
+                  label: const Text('Ver publicacion'),
+                ),
             ],
           ),
         ],
@@ -712,8 +714,8 @@ class _Anatomia3DViewState extends State<Anatomia3DView> {
         icono: Icons.inventory_2_outlined,
         titulo: 'No hay modelos disponibles',
         descripcion: _esBiblioteca
-            ? 'Aun no hay modelos GLB aprobados asociados a publicaciones '
-                  'publicas. Cuando se agreguen desde la web, apareceran aqui.'
+            ? 'Aun no hay modelos GLB aprobados. Cuando se agreguen desde la '
+                  'web, apareceran aqui.'
             : 'Esta publicacion no tiene modelos GLB aprobados y disponibles.',
       );
     }
