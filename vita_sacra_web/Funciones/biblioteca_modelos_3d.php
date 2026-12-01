@@ -138,19 +138,19 @@ try {
             bp.id_blog,
             bp.titulo AS titulo_publicacion,
             c.nombre AS categoria
-         FROM blog_publico bp
-         INNER JOIN bloques_version b
-            ON b.version_id = bp.id_version
-           AND b.tipo = 'modelo_3d'
-         INNER JOIN recursos r
-            ON r.id_recurso = b.recurso_id
-           AND r.tipo = 'modelo_3d'
-           AND r.estatus = 'aprobado'
+         FROM recursos r
          INNER JOIN modelos_anatomicos m
             ON m.id_recurso = r.id_recurso
+         LEFT JOIN bloques_version b
+            ON b.recurso_id = r.id_recurso
+           AND b.tipo = 'modelo_3d'
+         LEFT JOIN blog_publico bp
+            ON bp.id_version = b.version_id
          LEFT JOIN categorias c
             ON c.id_categoria = bp.categoria_id
-         WHERE r.url REGEXP
+         WHERE r.tipo = 'modelo_3d'
+           AND r.estatus = 'aprobado'
+           AND r.url REGEXP
                '^Recursos/uploads/modelos_anatomicos/[a-fA-F0-9]{40}[.]glb$'
            AND m.organo <> ''
            AND m.descripcion <> ''
@@ -188,12 +188,15 @@ try {
             ];
         }
 
-        $idBlog = (int)$fila['id_blog'];
-        $modelos[$idRecurso]['publicaciones'][$idBlog] = [
-            'id_blog' => $idBlog,
-            'titulo' => (string)$fila['titulo_publicacion'],
-            'categoria' => (string)($fila['categoria'] ?? '')
-        ];
+        $idBlog = (int)($fila['id_blog'] ?? 0);
+
+        if ($idBlog > 0) {
+            $modelos[$idRecurso]['publicaciones'][$idBlog] = [
+                'id_blog' => $idBlog,
+                'titulo' => (string)$fila['titulo_publicacion'],
+                'categoria' => (string)($fila['categoria'] ?? '')
+            ];
+        }
     }
 
     if ($busqueda !== '') {
@@ -385,9 +388,9 @@ $modelos = array_values($modelos);
         <section class="biblioteca-3d__intro">
             <h1>Biblioteca anatómica 3D</h1>
             <p>
-                Explora los modelos autorizados que aparecen en publicaciones
-                educativas públicas. Abre una publicación para usar el visor
-                interactivo y consultar su descripción completa.
+                Explora los modelos anatómicos autorizados. Si un modelo forma
+                parte de una publicación pública, ábrela para consultar su
+                contenido y usar el visor interactivo.
             </p>
             <p class="biblioteca-3d__aviso">
                 El contenido es educativo; los modelos no sirven para diagnosticar
@@ -431,9 +434,7 @@ $modelos = array_values($modelos);
                 <?php if ($busqueda !== ''): ?>
                     No encontramos modelos públicos que coincidan con la búsqueda.
                 <?php else: ?>
-                    Aún no hay modelos anatómicos asociados a publicaciones públicas.
-                    Cuando un artículo aprobado incluya un modelo autorizado,
-                    aparecerá aquí.
+                    Aún no hay modelos anatómicos autorizados en la biblioteca.
                 <?php endif; ?>
             </div>
         <?php else: ?>
@@ -508,8 +509,9 @@ $modelos = array_values($modelos);
 
                             <div>
                                 <strong>Disponible en:</strong>
-                                <ul class="biblioteca-3d__articulos">
-                                    <?php foreach ($modelo['publicaciones'] as $publicacion): ?>
+                                <?php if ($modelo['publicaciones'] !== []): ?>
+                                    <ul class="biblioteca-3d__articulos">
+                                        <?php foreach ($modelo['publicaciones'] as $publicacion): ?>
                                         <li>
                                             <a
                                                 href="<?php echo escaparBibliotecaModelos(RUTA_WEB); ?>/Funciones/ver_publicacion.php?id=<?php echo (int)$publicacion['id_blog']; ?>"
@@ -522,8 +524,13 @@ $modelos = array_values($modelos);
                                                 </span>
                                             <?php endif; ?>
                                         </li>
-                                    <?php endforeach; ?>
-                                </ul>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                <?php else: ?>
+                                    <p class="biblioteca-3d__dato">
+                                        Aún no forma parte de una publicación pública.
+                                    </p>
+                                <?php endif; ?>
                             </div>
 
                             <div class="biblioteca-3d__acciones">
@@ -549,8 +556,8 @@ $modelos = array_values($modelos);
     <footer class="pie-visor">
         <p>Vita Sacra · Educación y divulgación responsable en salud.</p>
         <p>
-            La biblioteca solo incluye modelos vinculados a contenido público
-            aprobado.
+            La biblioteca incluye modelos aprobados; las publicaciones
+            asociadas se muestran cuando están disponibles.
         </p>
     </footer>
 

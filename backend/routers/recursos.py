@@ -276,7 +276,7 @@ def verificar_recurso_para_version(
 
     return recurso
 
-# Consulta los modelos GLB aprobados asociados a publicaciones publicas.
+# Consulta los modelos GLB aprobados y sus publicaciones publicas asociadas.
 @router.get("/modelos-3d/publicos")
 def consultar_modelos_3d_publicos(
     request: Request,
@@ -311,17 +311,17 @@ def consultar_modelos_3d_publicos(
                     c.nombre as categoria,
                     bp.fecha_publicacion,
                     r.url as ruta_archivo
-                from blog_publico bp
-                inner join bloques_version b
-                    on b.version_id = bp.id_version
-                inner join recursos r
-                    on r.id_recurso = b.recurso_id
+                from recursos r
                 inner join modelos_anatomicos m
                     on m.id_recurso = r.id_recurso
-                inner join categorias c
+                left join bloques_version b
+                    on b.recurso_id = r.id_recurso
+                   and b.tipo = 'modelo_3d'
+                left join blog_publico bp
+                    on bp.id_version = b.version_id
+                left join categorias c
                     on c.id_categoria = bp.categoria_id
-                where b.tipo = 'modelo_3d'
-                and r.tipo = 'modelo_3d'
+                where r.tipo = 'modelo_3d'
                 and r.estatus = 'aprobado'
                 and r.url regexp
                     '^Recursos/uploads/modelos_anatomicos/[a-fA-F0-9]{40}[.]glb$'
@@ -388,11 +388,6 @@ def servir_modelo_3d_publico(
                 from recursos r
                 inner join modelos_anatomicos m
                     on m.id_recurso = r.id_recurso
-                inner join bloques_version b
-                    on b.recurso_id = r.id_recurso
-                   and b.tipo = 'modelo_3d'
-                inner join blog_publico bp
-                    on bp.id_version = b.version_id
                 where r.id_recurso = :recurso_id
                   and r.tipo = 'modelo_3d'
                   and r.estatus = 'aprobado'
