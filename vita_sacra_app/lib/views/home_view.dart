@@ -220,82 +220,119 @@ class _HomeViewState extends State<HomeView> {
       return;
     }
 
-    final disponible = await _speechToText.initialize(
-      onError: (error) {
-        if (!mounted) return;
-        setState(() {
-          _escuchandoVoz = false;
-          _modoDictado = false;
-          _estadoVoz = 'Error de reconocimiento: ${error.errorMsg}';
-        });
-      },
-      onStatus: (status) {
-        if (!mounted || status == 'listening') return;
-        if (_escuchandoVoz && !_deteniendoVoz) {
-          setState(
-            () => _estadoVoz = 'Escucha activa; reanudando reconocimiento…',
-          );
-          Future<void>.delayed(
-            const Duration(milliseconds: 250),
-            _reanudarComandosVoz,
-          );
-          return;
-        }
-        setState(() {
-          _escuchandoVoz = false;
-          _modoDictado = false;
-          if (status == 'notListening' || status == 'done') {
-            _estadoVoz = 'Escucha detenida. Toca el micrófono para reanudar.';
+    bool disponible;
+    try {
+      disponible = await _speechToText.initialize(
+        onError: (error) {
+          if (!mounted) return;
+          final mensaje = error.errorMsg.toLowerCase();
+          setState(() {
+            _escuchandoVoz = false;
+            _modoDictado = false;
+            _estadoVoz =
+                mensaje.contains('permission') ||
+                    mensaje.contains('not-allowed')
+                ? 'Permiso del micrófono denegado. Habilítalo en los ajustes del dispositivo.'
+                : 'No se pudo reconocer la voz ($mensaje). Toca el micrófono para reintentar.';
+          });
+        },
+        onStatus: (status) {
+          if (!mounted || status == 'listening') return;
+          if (_escuchandoVoz && !_deteniendoVoz) {
+            setState(
+              () => _estadoVoz = 'Escucha activa; reanudando reconocimiento…',
+            );
+            Future<void>.delayed(
+              const Duration(milliseconds: 250),
+              _reanudarComandosVoz,
+            );
+            return;
           }
-        });
-      },
-    );
+          setState(() {
+            _escuchandoVoz = false;
+            _modoDictado = false;
+            if (status == 'notListening' || status == 'done') {
+              _estadoVoz = 'Escucha detenida. Toca el micrófono para reanudar.';
+            }
+          });
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _estadoVoz = 'No se pudo iniciar el reconocimiento de voz. Comprueba los permisos y vuelve a intentarlo.',
+        );
+      }
+      return;
+    }
     if (!disponible || !mounted) {
       _mostrarMensaje('El reconocimiento de voz no está disponible.');
       return;
     }
-    _escucharComandosVoz();
-    if (!mounted) return;
     setState(() {
       _escuchandoVoz = true;
       _modoDictado = false;
       _estadoVoz =
           'Escuchando comandos. Di un apartado, “dictar” o “cancelar”.';
     });
+    await _escucharComandosVoz();
   }
 
-  void _escucharComandosVoz() {
-    _speechToText.listen(
-      listenOptions: SpeechListenOptions(
-        localeId: 'es_MX',
-        listenFor: const Duration(minutes: 2),
-        pauseFor: const Duration(seconds: 8),
-        partialResults: true,
-        cancelOnError: true,
-      ),
-      onResult: (resultado) {
-        if (resultado.finalResult) {
+  Future<void> _escucharComandosVoz() async {
+    try {
+      await _speechToText.listen(
+        listenOptions: SpeechListenOptions(
+          localeId: 'es_MX',
+          listenFor: const Duration(minutes: 2),
+          pauseFor: const Duration(seconds: 8),
+          partialResults: true,
+          cancelOnError: true,
+        ),
+        onResult: (resultado) {
+          if (!mounted) return;
+          if (!resultado.finalResult) {
+            if (resultado.recognizedWords.isNotEmpty) {
+              setState(
+                () => _estadoVoz = 'Reconociendo: ${resultado.recognizedWords}',
+              );
+            }
+            return;
+          }
           _procesarComandoVoz(resultado.recognizedWords);
-        }
-      },
-    );
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _escuchandoVoz = false;
+        _modoDictado = false;
+        _estadoVoz = 'No se pudo iniciar el micrófono. Comprueba los permisos y vuelve a intentarlo.';
+      });
+    }
   }
 
-  void _reanudarComandosVoz() {
+  Future<void> _reanudarComandosVoz() async {
     if (!mounted || !_escuchandoVoz || _deteniendoVoz) return;
-    _escucharComandosVoz();
+    await _escucharComandosVoz();
   }
 
   Future<void> _detenerComandosVoz() async {
     _deteniendoVoz = true;
-    await _speechToText.stop();
-    if (!mounted) return;
-    setState(() {
-      _escuchandoVoz = false;
-      _modoDictado = false;
-      _estadoVoz = 'Micrófono detenido.';
-    });
-    _deteniendoVoz = false;
+    var estado = 'Micrófono detenido.';
+    try {
+      await _speechToText.stop();
+    } catch (_) {
+      estado = 'No se pudo detener correctamente el micrófono.';
+    } finally {
+      _deteniendoVoz = false;
+      if (mounted) {
+        setState(() {
+          _escuchandoVoz = false;
+          _modoDictado = false;
+          _estadoVoz = estado;
+        });
+      }
+    }
   }
 
   void _procesarComandoVoz(String frase) {
@@ -804,7 +841,12 @@ class _HomeViewState extends State<HomeView> {
                 liveRegion: true,
                 child: Row(
                   children: [
-                    Expanded(child: Text(_estadoVoz)),
+                    Expanded(
+                      child: Text(
+                        _estadoVoz,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
                     if (_escuchandoVoz)
                       TextButton(
                         onPressed: _detenerComandosVoz,

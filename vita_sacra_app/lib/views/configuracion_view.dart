@@ -21,7 +21,6 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
 
   bool _cargando = true;
   bool _sesionIniciada = false;
-  bool _objetivoGestualSeleccionado = false;
 
   @override
   void initState() {
@@ -34,12 +33,7 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
 
   void _actualizarSeguimiento() {
     if (!mounted) return;
-    final seguimiento = SeguimientoOcularService.instance;
-    setState(() {
-      if (!seguimiento.activo || !seguimiento.calibrado) {
-        _objetivoGestualSeleccionado = false;
-      }
-    });
+    setState(() {});
   }
 
   Future<void> _verificarSesion() async {
@@ -85,87 +79,35 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
       return;
     }
 
-    final bool? aceptado = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Consentimiento para cámara y gestos'),
-        content: const Text(
-          'La cámara frontal se usa solo en este dispositivo para estimar la '
-          'posición del rostro, los parpadeos y movimientos de cabeza. Las '
-          'imágenes y estimaciones son temporales: no se guardan ni transmiten. '
-          'Es una aproximación de cámara, no un control ocular preciso ni una '
-          'herramienta clínica. Puedes pausarla o desactivarla cuando quieras.',
+    final app = VitaSacraApp.of(context);
+    if (app?.consentimientoCamara != true) {
+      final bool? aceptado = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Consentimiento para cámara y gestos'),
+          content: const Text(
+            'La cámara se procesa solo en este dispositivo para detectar el '
+            'rostro y los parpadeos. El puntero móvil estima la posición del '
+            'rostro, no la dirección exacta de los ojos; no se guardan ni '
+            'transmiten imágenes. Puedes desactivar la cámara cuando quieras.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Aceptar y activar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Aceptar y activar'),
-          ),
-        ],
-      ),
-    );
+      );
+      if (aceptado != true || !mounted) return;
+      await app?.cambiarConsentimientoCamara(true);
+    }
 
-    if (aceptado != true) return;
-    seguimiento.onTargetMove = (direccion) {
-      if (!mounted) return;
-      setState(() => _objetivoGestualSeleccionado = false);
-      final scope = FocusScope.of(context);
-      if (direccion == DireccionObjetivo.derecha ||
-          direccion == DireccionObjetivo.abajo) {
-        scope.nextFocus();
-      } else {
-        scope.previousFocus();
-      }
-    };
-    seguimiento.onDoubleBlink = () {
-      if (!mounted) return;
-      if (FocusManager.instance.primaryFocus?.context == null) {
-        seguimiento.estado.value =
-            'No hay un control enfocado. Mueve el rostro para cambiar el objetivo.';
-        return;
-      }
-      setState(() => _objetivoGestualSeleccionado = true);
-      seguimiento.estado.value =
-          'Objetivo seleccionado. Asiente para confirmar o niega para cancelar.';
-    };
-    seguimiento.onNodConfirm = () {
-      if (!mounted) return;
-      if (!_objetivoGestualSeleccionado) {
-        seguimiento.estado.value =
-            'Primero haz dos parpadeos para seleccionar un control.';
-        return;
-      }
-      final foco = FocusManager.instance.primaryFocus?.context;
-      if (foco == null) {
-        seguimiento.estado.value =
-            'No hay un control enfocado que se pueda confirmar.';
-        return;
-      }
-      Actions.maybeInvoke(foco, const ActivateIntent());
-      setState(() => _objetivoGestualSeleccionado = false);
-      seguimiento.estado.value =
-          'Confirmación enviada al control seleccionado.';
-    };
-    seguimiento.onShakeCancel = () {
-      if (!mounted) return;
-      if (_objetivoGestualSeleccionado) {
-        setState(() => _objetivoGestualSeleccionado = false);
-        seguimiento.estado.value =
-            'Selección cancelada. Niega otra vez para volver a la pantalla anterior.';
-        return;
-      }
-      if (Navigator.of(context).canPop()) {
-        Navigator.of(context).maybePop();
-      } else {
-        seguimiento.estado.value =
-            'No hay una pantalla anterior a la que volver.';
-      }
-    };
     await seguimiento.activar();
     if (mounted) setState(() {});
   }
@@ -495,13 +437,67 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
                 ],
               ],
             ),
+          if (SeguimientoOcularService.instance.activo)
+            Card(
+              margin: const EdgeInsets.only(top: 8, bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        SeguimientoOcularService.instance.estado.value,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ValueListenableBuilder<double>(
+                      valueListenable:
+                          SeguimientoOcularService.instance.progresoCalibracion,
+                      builder: (context, progreso, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LinearProgressIndicator(
+                            value: progreso,
+                            semanticsLabel: 'Progreso de calibración facial',
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            progreso >= 1
+                                ? 'Calibración completa.'
+                                : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
+                          ),
+                        ],
+                      ),
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: SeguimientoOcularService
+                          .instance
+                          .parpadeoDuranteCalibracion,
+                      builder: (context, detectado, _) => detectado
+                          ? const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: Text(
+                                'Parpadeo detectado durante la calibración.',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const Padding(
             padding: EdgeInsets.only(top: 4, bottom: 12),
             child: Text(
-              'Estimación local de cámara: rostro para cambiar el objetivo, '
-              'doble parpadeo para seleccionar, asentir para confirmar y '
-              'negar para cancelar. No es control ocular preciso ni herramienta clínica.',
-              style: TextStyle(fontSize: 12),
+              'El puntero móvil estima la posición del rostro; los parpadeos '
+              'se detectan por separado. Mueve la cabeza para cambiar el objetivo, '
+              'parpadea dos veces para seleccionarlo y asiente para confirmar. '
+              'No es un rastreador ocular preciso ni una herramienta clínica.',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
           SwitchListTile(
@@ -610,10 +606,6 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
   @override
   void dispose() {
     _authService.cerrarServicio();
-    SeguimientoOcularService.instance.onTargetMove = null;
-    SeguimientoOcularService.instance.onDoubleBlink = null;
-    SeguimientoOcularService.instance.onNodConfirm = null;
-    SeguimientoOcularService.instance.onShakeCancel = null;
     SeguimientoOcularService.instance.estado.removeListener(
       _actualizarSeguimiento,
     );

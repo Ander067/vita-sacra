@@ -5,10 +5,28 @@ const valoresPermitidos = {
     'vita-sacra-texto': ['normal', 'grande', 'muy-grande'],
     'vita-sacra-lectura': ['0', '1'],
     'vita-sacra-dictado': ['0', '1'],
-    'vita-sacra-ocular': ['0', '1']
+    'vita-sacra-ocular': ['0', '1'],
+    'vita-sacra-ocular-consentimiento': ['0', '1']
 };
+var claveCalibracionOcular = 'vita-sacra-calibracion-ocular';
 
-export const clavesPreferencias = Object.keys(valoresPermitidos);
+export const clavesPreferencias = Object.keys(valoresPermitidos).concat(claveCalibracionOcular);
+
+function calibracionOcularValida(valor) {
+    if (typeof valor !== 'string') return false;
+    try {
+        var calibracion = JSON.parse(valor);
+        return ['x', 'y'].every(function (coordenada) {
+            return Array.isArray(calibracion[coordenada]) &&
+                calibracion[coordenada].length === 3 &&
+                calibracion[coordenada].every(function (coeficiente) {
+                    return Number.isFinite(coeficiente) && Math.abs(coeficiente) < 100;
+                });
+        });
+    } catch (error) {
+        return false;
+    }
+}
 
 export function clavePreferencias(alcance, clave) {
     return 'vita-sacra-preferencias-v2:' + alcance + ':' + clave;
@@ -18,7 +36,11 @@ export function filtrarPreferencias(preferencias) {
     var resultado = {};
     clavesPreferencias.forEach(function (clave) {
         var valor = preferencias && preferencias[clave];
-        if (valoresPermitidos[clave].indexOf(valor) >= 0) resultado[clave] = valor;
+        if (clave === claveCalibracionOcular) {
+            if (calibracionOcularValida(valor)) resultado[clave] = valor;
+        } else if (valoresPermitidos[clave].indexOf(valor) >= 0) {
+            resultado[clave] = valor;
+        }
     });
     return resultado;
 }
@@ -44,17 +66,19 @@ export function migrarPreferenciasPendientes(almacenamiento, idUsuario, hashCorr
         var serializado = almacenamiento.getItem(clavePendiente);
         if (!serializado) return { migradas: false, preferencias: {} };
 
-        var yaConfiguradas = clavesPreferencias.some(function (clave) {
-            return almacenamiento.getItem(clavePreferencias(alcance, clave)) !== null;
-        });
         var preferencias = filtrarPreferencias(JSON.parse(serializado));
-        if (!yaConfiguradas) {
-            Object.keys(preferencias).forEach(function (clave) {
+        var migradas = {};
+        Object.keys(preferencias).forEach(function (clave) {
+            if (almacenamiento.getItem(clavePreferencias(alcance, clave)) === null) {
                 almacenamiento.setItem(clavePreferencias(alcance, clave), preferencias[clave]);
-            });
-        }
+                migradas[clave] = preferencias[clave];
+            }
+        });
         almacenamiento.removeItem(clavePendiente);
-        return { migradas: !yaConfiguradas, preferencias: yaConfiguradas ? {} : preferencias };
+        return {
+            migradas: Object.keys(migradas).length > 0,
+            preferencias: migradas
+        };
     } catch (error) {
         return { migradas: false, preferencias: {} };
     }

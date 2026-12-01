@@ -41,6 +41,7 @@ class ReconocedorGestosSeguimiento {
 
   bool get calibrado => _pitchBase != null && _yawBase != null;
   DireccionObjetivo? get objetivoEmitido => _objetivoEmitido;
+  int get muestrasCalibracion => _calibracionPitch.length;
 
   void reiniciar() {
     _calibracionPitch.clear();
@@ -93,6 +94,10 @@ class ReconocedorGestosSeguimiento {
     required double? centroRostroY,
   }) {
     if (pitch == null || yaw == null) {
+      if (!calibrado) {
+        _calibracionPitch.clear();
+        _calibracionYaw.clear();
+      }
       limpiarSecuencia();
       return const [];
     }
@@ -277,6 +282,9 @@ class SeguimientoOcularService {
     'Seguimiento desactivado. Cámara y gestos opcionales.',
   );
   final ValueNotifier<Offset?> posicionObjetivo = ValueNotifier<Offset?>(null);
+  final ValueNotifier<double> progresoCalibracion = ValueNotifier<double>(0);
+  final ValueNotifier<bool> parpadeoDuranteCalibracion =
+      ValueNotifier<bool>(false);
   final ReconocedorGestosSeguimiento reconocedor =
       ReconocedorGestosSeguimiento();
 
@@ -288,6 +296,8 @@ class SeguimientoOcularService {
   bool _activando = false;
   int _versionActivacion = 0;
   Future<void>? _liberacionEnCurso;
+  Timer? _temporizadorIndicadorParpadeo;
+  bool _ojosCerradosDuranteCalibracion = false;
   DireccionObjetivo? _ultimoObjetivoEmitido;
   VoidCallback? onDoubleBlink;
   VoidCallback? onNodConfirm;
@@ -342,6 +352,9 @@ class SeguimientoOcularService {
         ),
       );
       reconocedor.reiniciar();
+      progresoCalibracion.value = 0;
+      parpadeoDuranteCalibracion.value = false;
+      _ojosCerradosDuranteCalibracion = false;
       await controller.startImageStream(_procesarImagen);
       if (version != _versionActivacion) {
         await _liberarRecursos();
@@ -349,8 +362,8 @@ class SeguimientoOcularService {
       }
       _pausado = false;
       estado.value =
-          'Calibrando: mira al frente con ojos abiertos y cabeza quieta. '
-          'No se activará ninguna acción durante la calibración.';
+          'Calibrando: centra el rostro, mira al frente con ojos abiertos y '
+          'mantén la cabeza quieta. No se activará ninguna acción.';
       return true;
     } catch (_) {
       if (version != _versionActivacion) return false;
@@ -399,6 +412,10 @@ class SeguimientoOcularService {
   void recalibrar() {
     if (!activo) return;
     reconocedor.reiniciar();
+    progresoCalibracion.value = 0;
+    parpadeoDuranteCalibracion.value = false;
+    _temporizadorIndicadorParpadeo?.cancel();
+    _ojosCerradosDuranteCalibracion = false;
     _ultimoObjetivoEmitido = null;
     posicionObjetivo.value = null;
     estado.value =
@@ -442,9 +459,15 @@ class SeguimientoOcularService {
       if (_cerrando) return;
       if (faces.isEmpty) {
         reconocedor.limpiarSecuencia();
+        if (!reconocedor.calibrado) {
+          reconocedor.reiniciar();
+          progresoCalibracion.value = 0;
+        }
         _ultimoObjetivoEmitido = null;
         posicionObjetivo.value = null;
-        estado.value = 'Cámara activa; centra el rostro en la imagen.';
+        estado.value = reconocedor.calibrado
+            ? 'No se detecta el rostro. Centra la cara y mejora la iluminación.'
+            : 'Buscando rostro para calibrar. Centra la cara y mejora la iluminación.';
         return;
       }
       final face = faces.first;
@@ -452,22 +475,35 @@ class SeguimientoOcularService {
       final yaw = face.headEulerAngleY;
       final x = face.boundingBox.center.dx / image.width;
       final y = face.boundingBox.center.dy / image.height;
-      final antesCalibrado = reconocedor.calibrado;
-      if (reconocedor.calibrado) {
-        final anterior = posicionObjetivo.value;
-        final nuevo = Offset(
-          (1 - x).clamp(0.0, 1.0).toDouble(),
-          y.clamp(0.0, 1.0).toDouble(),
+      final nuevoObjetivo = Offset(
+        (1 - x).clamp(0.02, 0.98).toDouble(),
+        y.clamp(0.02, 0.98).toDouble(),
+      );
+      final anterior = posicionObjetivo.value;
+      posicionObjetivo.value = anterior == null
+          ? nuevoObjetivo
+          : Offset(
+              anterior.dx * 0.75 + nuevoObjetivo.dx * 0.25,
+              anterior.dy * 0.75 + nuevoObjetivo.dy * 0.25,
+            );
+      final ojosCerradosDuranteCalibracion =
+          !reconocedor.calibrado &&
+          (face.leftEyeOpenProbability ?? 1) < 0.25 &&
+          (face.rightEyeOpenProbability ?? 1) < 0.25;
+      if (ojosCerradosDuranteCalibracion &&
+          !_ojosCerradosDuranteCalibracion) {
+        _temporizadorIndicadorParpadeo?.cancel();
+        parpadeoDuranteCalibracion.value = true;
+        _temporizadorIndicadorParpadeo = Timer(
+          const Duration(milliseconds: 900),
+          () => parpadeoDuranteCalibracion.value = false,
         );
-        posicionObjetivo.value = anterior == null
-            ? nuevo
-            : Offset(
-                anterior.dx * 0.75 + nuevo.dx * 0.25,
-                anterior.dy * 0.75 + nuevo.dy * 0.25,
-              );
-      } else {
-        posicionObjetivo.value = null;
       }
+      _ojosCerradosDuranteCalibracion = ojosCerradosDuranteCalibracion;
+      if (reconocedor.calibrado) {
+        parpadeoDuranteCalibracion.value = false;
+      }
+      final antesCalibrado = reconocedor.calibrado;
       final gestures = reconocedor.agregarMuestra(
         ahora: DateTime.now(),
         pitch: pitch,
@@ -477,18 +513,24 @@ class SeguimientoOcularService {
         centroRostroX: x,
         centroRostroY: y,
       );
+      progresoCalibracion.value = reconocedor.calibrado
+          ? 1
+          : reconocedor.muestrasCalibracion / 12;
       if (!antesCalibrado && reconocedor.calibrado) {
         estado.value =
-            'Listo. Mueve suavemente el rostro para cambiar el objetivo; '
-            'parpadea dos veces para seleccionarlo y asiente para confirmar. '
-            'Niega para cancelar.';
+            'Calibración lista. El puntero estima la posición del rostro; '
+            'mueve suavemente la cabeza para cambiar el objetivo. '
+            'Parpadea dos veces para seleccionar, asiente para confirmar y '
+            'niega para cancelar.';
       } else if (!reconocedor.calibrado) {
         estado.value =
-            'Calibrando: mira al frente con ojos abiertos y cabeza quieta. '
-            'No se activará ninguna acción.';
+            'Calibrando (${reconocedor.muestrasCalibracion} de 12): centra '
+            'el rostro, mira al frente con ojos abiertos y mantén la cabeza '
+            'quieta. El punto indica la posición facial estimada; no se '
+            'activará ninguna acción.';
       } else {
         estado.value =
-            'Seguimiento aproximado activo. Doble parpadeo: seleccionar; '
+            'Seguimiento facial aproximado activo. Doble parpadeo: seleccionar; '
             'asentir: confirmar; negar: cancelar.';
       }
       final objetivo = reconocedor.objetivoEmitido;
@@ -522,6 +564,10 @@ class SeguimientoOcularService {
     await _liberarRecursos();
     _pausado = false;
     reconocedor.reiniciar();
+    progresoCalibracion.value = 0;
+    parpadeoDuranteCalibracion.value = false;
+    _temporizadorIndicadorParpadeo?.cancel();
+    _ojosCerradosDuranteCalibracion = false;
     _ultimoObjetivoEmitido = null;
     posicionObjetivo.value = null;
     estado.value = 'Seguimiento desactivado. Cámara y gestos opcionales.';

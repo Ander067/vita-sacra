@@ -24,7 +24,6 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from security.auth import obtener_usuario_actual, verificar_roles
-from routers.moderacion_texto import detalle_error_tecnico, evaluar_texto
 
 
 router = APIRouter(
@@ -371,33 +370,7 @@ def registrar_comentario(
             datos.com_padre_id
         )
 
-        try:
-            evaluacion = evaluar_texto(db, contenido)
-
-            estatus = (
-                1
-                if evaluacion.decision in ("aceptado", "censurado")
-                else 2
-            )
-
-            contenido_moderado = (
-                evaluacion.texto_tratado
-                if evaluacion.decision == "censurado"
-                else contenido
-            )
-
-            resultado_moderacion = evaluacion.resultado
-            detalle_moderacion = evaluacion.motivo
-
-        except Exception:
-            logger.exception(
-                "No fue posible evaluar el texto del comentario"
-            )
-
-            estatus = 2
-            contenido_moderado = contenido
-            resultado_moderacion = "marcado"
-            detalle_moderacion = detalle_error_tecnico()
+        estatus = 1
 
         resultado = db.execute(
             text("""
@@ -417,7 +390,7 @@ def registrar_comentario(
                 )
             """),
             {
-                "comentario": contenido_moderado,
+                "comentario": contenido,
                 "estatus": estatus,
                 "usr_id": usuario["id_usr"],
                 "blog_id": datos.blog_id,
@@ -427,36 +400,10 @@ def registrar_comentario(
 
         id_comentario = resultado.lastrowid
 
-        db.execute(
-            text("""
-                insert into evaluaciones_moderacion (
-                    com_id,
-                    version_id,
-                    resultado,
-                    detalle
-                )
-                values (
-                    :com_id,
-                    null,
-                    :resultado,
-                    :detalle
-                )
-            """),
-            {
-                "com_id": id_comentario,
-                "resultado": resultado_moderacion,
-                "detalle": detalle_moderacion
-            }
-        )
-
         db.commit()
 
         return {
-            "mensaje": (
-                "Comentario registrado correctamente"
-                if estatus == 1
-                else "Comentario recibido y pendiente de revisión"
-            ),
+            "mensaje": "Comentario publicado correctamente",
             "id_com": id_comentario,
             "blog_id": datos.blog_id,
             "estatus": estatus
@@ -536,33 +483,7 @@ async def registrar_comentario_multimedia(
         _validar_publicacion(db, blog_id)
         _validar_comentario_padre(db, blog_id, com_padre_id)
 
-        try:
-            evaluacion = evaluar_texto(db, contenido)
-
-            estatus = (
-                1
-                if evaluacion.decision in ("aceptado", "censurado")
-                else 2
-            )
-
-            contenido_moderado = (
-                evaluacion.texto_tratado
-                if evaluacion.decision == "censurado"
-                else contenido
-            )
-
-            resultado_moderacion = evaluacion.resultado
-            detalle_moderacion = evaluacion.motivo
-
-        except Exception:
-            logger.exception(
-                "No fue posible evaluar el texto del comentario multimedia"
-            )
-
-            estatus = 2
-            contenido_moderado = contenido
-            resultado_moderacion = "marcado"
-            detalle_moderacion = detalle_error_tecnico()
+        estatus = 1
 
         recurso_catalogo = None
 
@@ -629,9 +550,6 @@ async def registrar_comentario_multimedia(
                     detail="No fue posible guardar la imagen"
                 )
 
-        if nombre_archivo is not None:
-            estatus = 2
-
         resultado_comentario = db.execute(
             text("""
                 insert into comentarios (
@@ -650,7 +568,7 @@ async def registrar_comentario_multimedia(
                 )
             """),
             {
-                "comentario": contenido_moderado,
+                "comentario": contenido,
                 "estatus": estatus,
                 "usr_id": usuario["id_usr"],
                 "blog_id": blog_id,
@@ -659,28 +577,6 @@ async def registrar_comentario_multimedia(
         )
 
         id_comentario = resultado_comentario.lastrowid
-
-        db.execute(
-            text("""
-                insert into evaluaciones_moderacion (
-                    com_id,
-                    version_id,
-                    resultado,
-                    detalle
-                )
-                values (
-                    :com_id,
-                    null,
-                    :resultado,
-                    :detalle
-                )
-            """),
-            {
-                "com_id": id_comentario,
-                "resultado": resultado_moderacion,
-                "detalle": detalle_moderacion
-            }
-        )
 
         if recurso_catalogo is not None:
             db.execute(
@@ -723,7 +619,7 @@ async def registrar_comentario_multimedia(
                         'Imagen adjunta a comentario',
                         'Declaración del usuario',
                         'Carga desde comentario móvil',
-                        'pendiente'
+                        'aprobado'
                     )
                 """),
                 {
@@ -755,20 +651,12 @@ async def registrar_comentario_multimedia(
         db.commit()
 
         return {
-            "mensaje": (
-                "Comentario registrado. La imagen quedó pendiente de revisión."
-                if id_imagen is not None and estatus == 1
-                else (
-                    "Comentario recibido y pendiente de revisión"
-                    if estatus == 2
-                    else "Comentario registrado correctamente"
-                )
-            ),
+            "mensaje": "Comentario publicado correctamente",
             "id_com": id_comentario,
             "blog_id": blog_id,
             "estatus": estatus,
             "estatus_imagen": (
-                "pendiente" if id_imagen is not None else None
+                "aprobado" if id_imagen is not None else None
             ),
             "id_recurso_imagen": id_imagen,
             "id_recurso_catalogo": recurso_catalogo_id

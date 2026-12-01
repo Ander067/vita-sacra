@@ -40,7 +40,6 @@ class _LoginViewState extends State<LoginView> {
   bool _permitirContrasena = false;
   bool _mostrandoOpciones = false;
   bool _seguimientoOcular = false;
-  bool _objetivoGestualSeleccionado = false;
   bool _dictadoActivo = false;
   bool _deteniendoDictado = false;
   bool _modoDictadoContenido = false;
@@ -308,15 +307,7 @@ class _LoginViewState extends State<LoginView> {
 
   Future<void> _alternarDictado() async {
     if (_dictadoActivo) {
-      _deteniendoDictado = true;
-      await _speechToText.stop();
-      if (!mounted) return;
-      setState(() {
-        _dictadoActivo = false;
-        _modoDictadoContenido = false;
-        _estadoDictado = 'Micrófono detenido.';
-      });
-      _deteniendoDictado = false;
+      await _detenerDictado();
       return;
     }
     if (VitaSacraApp.of(context)?.comandosVozHabilitados != true) {
@@ -326,37 +317,55 @@ class _LoginViewState extends State<LoginView> {
       return;
     }
 
-    final bool disponible = await _speechToText.initialize(
-      onError: (error) {
-        if (!mounted) return;
-        setState(() {
-          _dictadoActivo = false;
-          _modoDictadoContenido = false;
-          _estadoDictado = 'Error de reconocimiento: ${error.errorMsg}';
-        });
-      },
-      onStatus: (status) {
-        if (!mounted || status == 'listening') return;
-        if (_dictadoActivo && !_deteniendoDictado) {
-          setState(
-            () => _estadoDictado = 'Escucha activa; reanudando reconocimiento…',
-          );
-          Future<void>.delayed(
-            const Duration(milliseconds: 250),
-            _reanudarEscuchaDictado,
-          );
-          return;
-        }
-        setState(() {
-          _dictadoActivo = false;
-          _modoDictadoContenido = false;
-          if (status == 'done' || status == 'notListening') {
+    bool disponible;
+    try {
+      disponible = await _speechToText.initialize(
+        onError: (error) {
+          if (!mounted) return;
+          final mensaje = error.errorMsg.toLowerCase();
+          setState(() {
+            _dictadoActivo = false;
+            _modoDictadoContenido = false;
             _estadoDictado =
-                'Escucha detenida. Toca el micrófono para reanudar.';
+                mensaje.contains('permission') ||
+                    mensaje.contains('not-allowed')
+                ? 'Permiso del micrófono denegado. Habilítalo en los ajustes del dispositivo.'
+                : 'No se pudo reconocer la voz ($mensaje). Toca el micrófono para reintentar.';
+          });
+        },
+        onStatus: (status) {
+          if (!mounted || status == 'listening') return;
+          if (_dictadoActivo && !_deteniendoDictado) {
+            setState(
+              () =>
+                  _estadoDictado = 'Escucha activa; reanudando reconocimiento…',
+            );
+            Future<void>.delayed(
+              const Duration(milliseconds: 250),
+              _reanudarEscuchaDictado,
+            );
+            return;
           }
+          setState(() {
+            _dictadoActivo = false;
+            _modoDictadoContenido = false;
+            if (status == 'done' || status == 'notListening') {
+              _estadoDictado =
+                  'Escucha detenida. Toca el micrófono para reanudar.';
+            }
+          });
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _dictadoActivo = false;
+          _modoDictadoContenido = false;
+          _estadoDictado = 'No se pudo iniciar el reconocimiento de voz. Comprueba los permisos y vuelve a intentarlo.';
         });
-      },
-    );
+      }
+      return;
+    }
     if (!disponible || !mounted) {
       _mostrarErrorGeneral(
         'El reconocimiento de voz no está disponible en este dispositivo.',
@@ -364,47 +373,70 @@ class _LoginViewState extends State<LoginView> {
       return;
     }
 
-    _escucharDictado();
-    if (!mounted) return;
     setState(() {
       _dictadoActivo = true;
       _modoDictadoContenido = false;
       _estadoDictado = 'Escuchando comandos. Di “correo”, “contraseña”, “dictar” o “cancelar”.';
     });
+    await _escucharDictado();
   }
 
-  void _escucharDictado() {
-    _speechToText.listen(
-      listenOptions: SpeechListenOptions(
-        cancelOnError: true,
-        partialResults: true,
-        localeId: 'es_MX',
-        listenFor: const Duration(minutes: 2),
-        pauseFor: const Duration(seconds: 8),
-      ),
-      onResult: (resultado) {
-        if (mounted && resultado.finalResult) {
+  Future<void> _escucharDictado() async {
+    try {
+      await _speechToText.listen(
+        listenOptions: SpeechListenOptions(
+          cancelOnError: true,
+          partialResults: true,
+          localeId: 'es_MX',
+          listenFor: const Duration(minutes: 2),
+          pauseFor: const Duration(seconds: 8),
+        ),
+        onResult: (resultado) {
+          if (!mounted) return;
+          if (!resultado.finalResult) {
+            if (resultado.recognizedWords.isNotEmpty) {
+              setState(
+                () => _estadoDictado =
+                    'Reconociendo: ${resultado.recognizedWords}',
+              );
+            }
+            return;
+          }
           _procesarComandoDictado(resultado.recognizedWords);
-        }
-      },
-    );
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _dictadoActivo = false;
+        _modoDictadoContenido = false;
+        _estadoDictado = 'No se pudo iniciar el micrófono. Comprueba los permisos y vuelve a intentarlo.';
+      });
+    }
   }
 
-  void _reanudarEscuchaDictado() {
+  Future<void> _reanudarEscuchaDictado() async {
     if (!mounted || !_dictadoActivo || _deteniendoDictado) return;
-    _escucharDictado();
+    await _escucharDictado();
   }
 
   Future<void> _detenerDictado() async {
     _deteniendoDictado = true;
-    await _speechToText.stop();
-    if (!mounted) return;
-    setState(() {
-      _dictadoActivo = false;
-      _modoDictadoContenido = false;
-      _estadoDictado = 'Micrófono detenido.';
-    });
-    _deteniendoDictado = false;
+    var estado = 'Micrófono detenido.';
+    try {
+      await _speechToText.stop();
+    } catch (_) {
+      estado = 'No se pudo detener correctamente el micrófono.';
+    } finally {
+      _deteniendoDictado = false;
+      if (mounted) {
+        setState(() {
+          _dictadoActivo = false;
+          _modoDictadoContenido = false;
+          _estadoDictado = estado;
+        });
+      }
+    }
   }
 
   void _procesarComandoDictado(String frase) {
@@ -483,9 +515,6 @@ class _LoginViewState extends State<LoginView> {
     final seguimiento = SeguimientoOcularService.instance;
     setState(() {
       _seguimientoOcular = seguimiento.activo;
-      if (!seguimiento.activo || !seguimiento.calibrado) {
-        _objetivoGestualSeleccionado = false;
-      }
     });
   }
 
@@ -498,50 +527,36 @@ class _LoginViewState extends State<LoginView> {
       return;
     }
 
-    final bool? aceptado = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Consentimiento para cámara y gestos'),
-        content: const Text(
-          'La cámara frontal se usa solo en este dispositivo para estimar la '
-          'posición del rostro, los parpadeos y movimientos de cabeza. Las '
-          'imágenes y estimaciones son temporales: no se guardan ni transmiten. '
-          'Es una aproximación de cámara, no un control ocular preciso ni una '
-          'herramienta clínica. Puedes pausarla o desactivarla cuando quieras.',
+    final app = VitaSacraApp.of(context);
+    if (app?.consentimientoCamara != true) {
+      final bool? aceptado = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Consentimiento para cámara y gestos'),
+          content: const Text(
+            'La cámara frontal se procesa solo en este dispositivo para '
+            'detectar el rostro y los parpadeos. No se guardan ni transmiten '
+            'imágenes. El puntero móvil estima la posición del rostro; no es '
+            'un rastreador ocular preciso ni una herramienta clínica. Puedes '
+            'desactivar la cámara cuando quieras.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Aceptar y activar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Aceptar y activar'),
-          ),
-        ],
-      ),
-    );
+      );
+      if (aceptado != true || !mounted) return;
+      await app?.cambiarConsentimientoCamara(true);
+    }
 
-    if (aceptado != true || !mounted) return;
-
-    seguimiento.onDoubleBlink = () {
-      if (!mounted) return;
-      setState(() => _objetivoGestualSeleccionado = true);
-    };
-    seguimiento.onNodConfirm = _confirmarObjetivoGestual;
-    seguimiento.onShakeCancel = _cancelarObjetivoGestual;
-    seguimiento.onTargetMove = (direccion) {
-      if (!mounted) return;
-      setState(() => _objetivoGestualSeleccionado = false);
-      final scope = FocusScope.of(context);
-      if (direccion == DireccionObjetivo.derecha ||
-          direccion == DireccionObjetivo.abajo) {
-        scope.nextFocus();
-      } else {
-        scope.previousFocus();
-      }
-    };
     final bool activo = await seguimiento.activar();
     if (!mounted) return;
     setState(() => _seguimientoOcular = activo);
@@ -567,58 +582,6 @@ class _LoginViewState extends State<LoginView> {
       }
       _deteniendoDictado = false;
     }
-  }
-
-  void _confirmarObjetivoGestual() {
-    if (!mounted || !_objetivoGestualSeleccionado) return;
-    setState(() => _objetivoGestualSeleccionado = false);
-    if (_correoFocusNode.hasFocus) {
-      _contrasenaFocusNode.requestFocus();
-    } else if (_contrasenaFocusNode.hasFocus || _entrarFocusNode.hasFocus) {
-      _iniciarSesion();
-    } else if (_recuperacionFocusNode.hasFocus) {
-      _abrirRecuperacion();
-    } else if (_registroFocusNode.hasFocus) {
-      _abrirRegistro();
-    }
-  }
-
-  Future<void> _cancelarObjetivoGestual() async {
-    if (!mounted) return;
-    setState(() => _objetivoGestualSeleccionado = false);
-    final hayDatos =
-        _correoController.text.isNotEmpty ||
-        _contrasenaController.text.isNotEmpty;
-    if (!hayDatos) {
-      FocusScope.of(context).unfocus();
-      return;
-    }
-    final confirmar = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('¿Descartar los datos del formulario?'),
-        content: const Text(
-          'El gesto de negar cancela el objetivo actual. Para evitar perder '
-          'datos por error, confirma antes de borrar el correo y la contraseña '
-          'que has escrito.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Conservar datos'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Descartar y cancelar'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmar != true) return;
-    _correoController.clear();
-    _contrasenaController.clear();
-    _correoFocusNode.requestFocus();
   }
 
   Future<void> _alternarPausaSeguimiento() async {
@@ -967,11 +930,6 @@ class _LoginViewState extends State<LoginView> {
     SeguimientoOcularService.instance.estado.removeListener(
       _actualizarEstadoOcular,
     );
-    SeguimientoOcularService.instance.onDoubleBlink = null;
-    SeguimientoOcularService.instance.onNodConfirm = null;
-    SeguimientoOcularService.instance.onShakeCancel = null;
-    SeguimientoOcularService.instance.onTargetMove = null;
-    SeguimientoOcularService.instance.detener();
     _speechToText.stop();
     _correoController.dispose();
     _contrasenaController.dispose();
@@ -1084,6 +1042,9 @@ class _LoginViewState extends State<LoginView> {
                                 title: const Text('Comandos y dictado por voz'),
                                 subtitle: Text(
                                   _dictadoActivo ? _estadoDictado : 'Preferencia guardada; el micrófono solo se inicia al tocar el botón.',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 value:
                                     VitaSacraApp.of(context)
@@ -1128,7 +1089,9 @@ class _LoginViewState extends State<LoginView> {
                                   'Habilitar controles de cámara por gesto',
                                 ),
                                 subtitle: Text(
-                                  _objetivoGestualSeleccionado
+                                  VitaSacraApp.of(context)
+                                              ?.objetivoGestualSeleccionado ==
+                                          true
                                       ? 'Objetivo seleccionado. Asiente para confirmar.'
                                       : SeguimientoOcularService
                                             .instance
@@ -1202,14 +1165,83 @@ class _LoginViewState extends State<LoginView> {
                                     ],
                                   ),
                                 ),
+                              if (_seguimientoOcular)
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: colores.surfaceContainerLow,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Semantics(
+                                        liveRegion: true,
+                                        child: Text(
+                                          SeguimientoOcularService
+                                              .instance
+                                              .estado
+                                              .value,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ValueListenableBuilder<double>(
+                                        valueListenable:
+                                            SeguimientoOcularService
+                                                .instance
+                                                .progresoCalibracion,
+                                        builder: (context, progreso, _) =>
+                                            LinearProgressIndicator(
+                                              value: progreso,
+                                              semanticsLabel: 'Progreso de calibración facial',
+                                            ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      ValueListenableBuilder<double>(
+                                        valueListenable:
+                                            SeguimientoOcularService
+                                                .instance
+                                                .progresoCalibracion,
+                                        builder: (context, progreso, _) => Text(
+                                          progreso >= 1
+                                              ? 'Calibración completa.'
+                                              : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
+                                        ),
+                                      ),
+                                      ValueListenableBuilder<bool>(
+                                        valueListenable:
+                                            SeguimientoOcularService
+                                                .instance
+                                                .parpadeoDuranteCalibracion,
+                                        builder: (context, detectado, _) =>
+                                            detectado
+                                            ? const Text(
+                                                'Parpadeo detectado durante la calibración.',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               const Padding(
                                 padding: EdgeInsets.only(top: 4, bottom: 12),
                                 child: Text(
-                                  'La cámara solo inicia tras activarla manualmente y aceptar el consentimiento. '
-                                  'Es una estimación local, no control ocular preciso ni herramienta clínica. '
-                                  'Rostro: mover objetivo; doble parpadeo: seleccionar; asentir: confirmar; '
-                                  'negar: cancelar.',
-                                  style: TextStyle(fontSize: 12),
+                                  'La cámara sigue activa al entrar al sistema y se desactiva desde este control. '
+                                  'En móvil el puntero estima la posición del rostro; los ojos abiertos y los parpadeos '
+                                  'se detectan por separado. No es un rastreador ocular preciso ni una herramienta clínica.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],

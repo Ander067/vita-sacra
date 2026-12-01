@@ -188,15 +188,15 @@ function vitaSacraRenderCabecera(
                         </div>
 
                         <div class="panel-accesibilidad-cuenta" aria-label="Preferencias de apariencia y voz">
-                            <button type="button" id="cambiarTema" data-tema aria-pressed="false">Modo oscuro</button>
-                            <button type="button" data-accesibilidad="daltonico" aria-pressed="false">Tema daltonismo</button>
-                            <button type="button" data-accesibilidad="contraste" aria-pressed="false">Alto contraste</button>
+                            <button type="button" id="cambiarTema" data-tema role="switch" aria-checked="false">Modo oscuro</button>
+                            <button type="button" data-accesibilidad="daltonico" role="switch" aria-checked="false">Tema daltonismo</button>
+                            <button type="button" data-accesibilidad="contraste" role="switch" aria-checked="false">Alto contraste</button>
                             <button type="button" data-accesibilidad="texto-normal" aria-pressed="true">Texto normal</button>
                             <button type="button" data-accesibilidad="texto-grande" aria-pressed="false">Texto grande</button>
                             <button type="button" data-accesibilidad="texto-muy-grande" aria-pressed="false">Texto muy grande</button>
-                            <button type="button" data-accesibilidad="lectura" aria-pressed="false">Lectura en voz alta</button>
-                            <button type="button" data-accesibilidad="dictado" aria-pressed="false">Dictado por voz</button>
-                            <button type="button" data-accesibilidad="ocular" aria-pressed="false">
+                            <button type="button" data-accesibilidad="lectura" role="switch" aria-checked="false">Lectura en voz alta</button>
+                            <button type="button" data-accesibilidad="dictado" role="switch" aria-checked="false">Dictado por voz</button>
+                            <button type="button" data-accesibilidad="ocular" role="switch" aria-checked="false">
                                 Activar seguimiento ocular
                             </button>
                             <p class="estado-ocular" role="status" aria-live="polite">Seguimiento desactivado.</p>

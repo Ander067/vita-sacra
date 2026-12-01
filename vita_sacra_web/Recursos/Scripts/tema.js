@@ -16,6 +16,8 @@
     var claveLectura = 'vita-sacra-lectura';
     var claveDictado = 'vita-sacra-dictado';
     var claveOcular = 'vita-sacra-ocular';
+    var claveConsentimientoOcular = 'vita-sacra-ocular-consentimiento';
+    var claveCalibracionOcular = 'vita-sacra-calibracion-ocular';
     var cabeceraPreferencias = document.querySelector('.cabecera-global');
     var idPreferenciasUsuario = cabeceraPreferencias
         ? cabeceraPreferencias.getAttribute('data-preferencias-usuario')
@@ -31,9 +33,11 @@
     var prefijoPreferencias = 'vita-sacra-preferencias-v2:' + alcancePreferencias + ':';
     var botonTema = document.getElementById('cambiarTema');
     var escuchaVozActiva = false;
+    var identificadorLecturaVoz = 0;
+    var secuenciaEstadoLecturaVoz = 0;
     var persistenciaPreferencias = null;
     var cargaPersistenciaPreferencias = null;
-    var clavesPersistibles = [claveTema, claveDaltonico, claveContraste, claveTexto, claveLectura, claveDictado, claveOcular];
+    var clavesPersistibles = [claveTema, claveDaltonico, claveContraste, claveTexto, claveLectura, claveDictado, claveOcular, claveConsentimientoOcular, claveCalibracionOcular];
 
     function clavePreferencias(clave) {
         return persistenciaPreferencias
@@ -132,7 +136,15 @@
             }).join('');
             var preferencias = {};
             clavesPersistibles.forEach(function (clave) {
-                preferencias[clave] = leerClave(clave, ['0', '1', 'claro', 'oscuro', 'normal', 'grande', 'muy-grande']) || '0';
+                if (clave === claveCalibracionOcular) {
+                    try {
+                        preferencias[clave] = window.localStorage.getItem(clavePreferencias(clave));
+                    } catch (error) {
+                        preferencias[clave] = null;
+                    }
+                } else {
+                    preferencias[clave] = leerClave(clave, ['0', '1', 'claro', 'oscuro', 'normal', 'grande', 'muy-grande']) || '0';
+                }
             });
             return cargaPersistenciaPreferencias.then(function (persistencia) {
                 if (persistencia) {
@@ -159,7 +171,7 @@
         var oscuro = tema === 'oscuro';
         document.body.classList.toggle('tema-oscuro', oscuro);
         if (botonTema) {
-            botonTema.setAttribute('aria-pressed', oscuro ? 'true' : 'false');
+            botonTema.setAttribute('aria-checked', oscuro ? 'true' : 'false');
             botonTema.textContent = oscuro ? 'Modo claro' : 'Modo oscuro';
         }
     }
@@ -189,7 +201,11 @@
             if (accion === 'texto-muy-grande') activo = texto === 'muy-grande';
             if (accion === 'dictado') activo = escuchaVozActiva;
             if (accion === 'lectura') activo = leerClave(claveLectura, ['1']) === '1';
-            boton.setAttribute('aria-pressed', activo ? 'true' : 'false');
+            if (boton.getAttribute('role') === 'switch') {
+                boton.setAttribute('aria-checked', activo ? 'true' : 'false');
+            } else {
+                boton.setAttribute('aria-pressed', activo ? 'true' : 'false');
+            }
             if (accion === 'dictado' && reconocimientoVoz) {
                 boton.textContent = escuchaVozActiva
                     ? 'Detener comandos de voz'
@@ -205,11 +221,13 @@
         recuperarPreferenciasPendientes();
         aplicarTema(leerClave(claveTema, ['claro', 'oscuro']) || 'claro');
         aplicarPreferencias();
+        iniciarSeguimientoPersistido();
         return persistencia;
     }).catch(function () {
         recuperarPreferenciasPendientes();
         aplicarTema(leerClave(claveTema, ['claro', 'oscuro']) || 'claro');
         aplicarPreferencias();
+        iniciarSeguimientoPersistido();
         return null;
     });
 
@@ -237,15 +255,19 @@
             } else if (accion === 'texto-muy-grande') {
                 guardarClave(claveTexto, 'muy-grande');
             } else if (accion === 'lectura') {
-                var lecturaActiva = boton.getAttribute('aria-pressed') !== 'true';
-                boton.setAttribute('aria-pressed', lecturaActiva ? 'true' : 'false');
+                var lecturaActiva = boton.getAttribute('aria-checked') !== 'true';
+                boton.setAttribute('aria-checked', lecturaActiva ? 'true' : 'false');
                 guardarClave(claveLectura, lecturaActiva ? '1' : '0');
-                if (!lecturaActiva && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+                if (!lecturaActiva && 'speechSynthesis' in window) {
+                    identificadorLecturaVoz++;
+                    window.speechSynthesis.cancel();
+                    actualizarEstadoLectura('Lectura detenida.');
+                }
             } else if (accion === 'dictado') {
                 if (escuchaVozActiva) detenerReconocimientoVoz('Dictado detenido. El texto ya insertado se conserva.', true);
                 else iniciarReconocimientoVoz();
             } else if (accion === 'ocular') {
-                if (inicioSeguimientoEnCurso || boton.getAttribute('aria-pressed') === 'true') {
+                if (inicioSeguimientoEnCurso || boton.getAttribute('aria-checked') === 'true') {
                     guardarClave(claveOcular, '0');
                     detenerSeguimientoOcular();
                 } else {
@@ -350,7 +372,7 @@
 
     function actualizarBotonDictado() {
         document.querySelectorAll('[data-accesibilidad="dictado"]').forEach(function (boton) {
-            boton.setAttribute('aria-pressed', escuchaVozActiva ? 'true' : 'false');
+            boton.setAttribute('aria-checked', escuchaVozActiva ? 'true' : 'false');
             boton.textContent = reconocimientoVoz
                 ? escuchaVozActiva
                     ? 'Detener comandos de voz'
@@ -600,7 +622,7 @@
             estado.textContent = texto;
         });
         document.querySelectorAll('[data-accesibilidad="ocular"]').forEach(function (boton) {
-            boton.setAttribute('aria-pressed', activo ? 'true' : 'false');
+            boton.setAttribute('aria-checked', activo ? 'true' : 'false');
             boton.textContent = activo
                 ? 'Desactivar seguimiento ocular'
                 : inicioSeguimientoEnCurso
@@ -612,6 +634,9 @@
         document.querySelectorAll('[data-calibrar-ocular]').forEach(function (boton) {
             boton.disabled = !activo || !!calibracionActual;
         });
+        if (calibracionActual && calibracionActual.estado) {
+            calibracionActual.estado.textContent = texto;
+        }
     }
 
     function agregarControlesCalibracion() {
@@ -653,7 +678,7 @@
             '<li>Las imágenes, el rostro, el iris, los puntos faciales y la estimación de mirada se procesan solo de forma local y temporal; no se guardan ni se envían.</li>' +
             '<li>El modelo se descarga para funcionar en el navegador. No se usa audio.</li>' +
             '<li>Calibra en esta página con buena luz, el rostro centrado y la cabeza a una distancia y postura constantes. Mantén esa postura al usarlo: dos parpadeos seleccionan el control señalado, asentir deliberadamente lo confirma y negar deliberadamente cancela o vuelve.</li>' +
-            '<li>La preferencia puede guardarse, pero la cámara nunca se inicia sola: tendrás que aceptar este consentimiento cada vez. Al desactivarla o salir de la página se detienen la cámara y el modelo.</li>' +
+            '<li>Este consentimiento se guarda en este dispositivo. La cámara se detiene al desactivar el seguimiento o salir de la página; el permiso del navegador se conserva bajo sus propias reglas.</li>' +
             '</ul>' +
             '<div class="acciones-consentimiento">' +
             '<button type="button" data-consentimiento="cancelar" class="boton-secundario">Cancelar</button>' +
@@ -664,6 +689,11 @@
     }
 
     function solicitarSeguimientoOcular() {
+        if (leerClave(claveConsentimientoOcular, ['1']) === '1') {
+            guardarClave(claveOcular, '1');
+            iniciarSeguimientoOcular();
+            return;
+        }
         var dialogo = crearConsentimientoOcular();
         if (typeof dialogo.showModal === 'function') {
             dialogo.showModal();
@@ -677,6 +707,7 @@
         };
         dialogo.querySelector('[data-consentimiento="aceptar"]').onclick = function () {
             dialogo.close();
+            guardarClave(claveConsentimientoOcular, '1');
             guardarClave(claveOcular, '1');
             iniciarSeguimientoOcular();
         };
@@ -798,6 +829,11 @@
             calibracionActual.objetivos.length + ': mantén la mirada en el punto y haz dos parpadeos cuando esté estable.',
             true
         );
+        if (calibracionActual.progreso) {
+            calibracionActual.progreso.textContent =
+                'Punto ' + (calibracionActual.indice + 1) + ' de ' +
+                calibracionActual.objetivos.length;
+        }
     }
 
     function cancelarCalibracionOcular() {
@@ -828,6 +864,24 @@
         cancelar.textContent = 'Cancelar calibración';
         cancelar.addEventListener('click', cancelarCalibracionOcular);
         capa.appendChild(cancelar);
+        var panel = document.createElement('section');
+        panel.className = 'panel-calibracion-ocular';
+        panel.setAttribute('aria-live', 'polite');
+        var progreso = document.createElement('strong');
+        progreso.className = 'progreso-calibracion-ocular';
+        var instrucciones = document.createElement('p');
+        instrucciones.textContent = 'Sigue el punto solo con los ojos. Mantén la cabeza quieta; cuando el puntero esté cerca, haz dos parpadeos completos para guardar ese punto.';
+        var estado = document.createElement('p');
+        estado.className = 'estado-calibracion-ocular';
+        estado.textContent = 'Buscando rostro…';
+        var parpadeos = document.createElement('p');
+        parpadeos.className = 'parpadeos-calibracion-ocular';
+        parpadeos.textContent = 'Parpadeos detectados: 0 de 2';
+        panel.appendChild(progreso);
+        panel.appendChild(instrucciones);
+        panel.appendChild(estado);
+        panel.appendChild(parpadeos);
+        capa.appendChild(panel);
         capa.addEventListener('keydown', function (tecla) {
             if (tecla.key === 'Escape') cancelarCalibracionOcular();
         });
@@ -837,6 +891,9 @@
             boton: boton,
             capa: capa,
             punto: punto,
+            progreso: progreso,
+            estado: estado,
+            parpadeos: parpadeos,
             indice: 0,
             objetivos: [
                 { x: 0.05, y: 0.05 },
@@ -914,6 +971,12 @@
         var deteccion = detectarDobleParpadeo(parpadeosRapidos, ahora);
         parpadeosRapidos = deteccion.marcas;
         if (!deteccion.aceptado) return;
+        if (calibracionActual) {
+            calibracionActual.parpadeos.textContent =
+                'Parpadeos detectados: ' +
+                (deteccion.doble ? 2 : deteccion.marcas.length) +
+                ' de 2';
+        }
         if (!deteccion.doble) {
             actualizarEstadoOcular(
                 calibracionActual
@@ -955,6 +1018,7 @@
                 botonCalibrar.focus();
                 return;
             }
+            guardarClave(claveCalibracionOcular, JSON.stringify(puntosCalibracion));
 
             if (detectorGestosOculares) detectorGestosOculares.restablecer();
             actualizarEstadoOcular('Calibración lista. Mantén la cabeza neutra un momento; dos parpadeos seleccionan, asentir confirma y negar cancela o vuelve.', true);
@@ -1148,6 +1212,26 @@
 
             detectorSeguimiento = detector;
             detectorGestosOculares = utilidadesGestosOculares.crearDetectorGestos();
+            puntosCalibracion = null;
+            try {
+                var calibracionGuardada = window.localStorage.getItem(
+                    clavePreferencias(claveCalibracionOcular)
+                );
+                var coeficientesGuardados = calibracionGuardada
+                    ? JSON.parse(calibracionGuardada)
+                    : null;
+                var calibracionValida = coeficientesGuardados &&
+                    ['x', 'y'].every(function (coordenada) {
+                        return Array.isArray(coeficientesGuardados[coordenada]) &&
+                            coeficientesGuardados[coordenada].length === 3 &&
+                            coeficientesGuardados[coordenada].every(function (coeficiente) {
+                                return Number.isFinite(coeficiente) && Math.abs(coeficiente) < 100;
+                            });
+                    });
+                if (calibracionValida) puntosCalibracion = coeficientesGuardados;
+            } catch (error) {
+                puntosCalibracion = null;
+            }
             ojosAbiertosConsecutivos = 0;
             cursorOcular = document.createElement('div');
             cursorOcular.className = 'cursor-ocular';
@@ -1155,7 +1239,12 @@
             cursorOcular.style.display = 'none';
             document.body.appendChild(cursorOcular);
             inicioSeguimientoEnCurso = false;
-            actualizarEstadoOcular('Cámara activa. Calibra la mirada; dos parpadeos seleccionan, asentir confirma y negar cancela o vuelve.', true);
+            actualizarEstadoOcular(
+                puntosCalibracion
+                    ? 'Seguimiento ocular activo con calibración guardada. El puntero señala la mirada estimada.'
+                    : 'Cámara activa. Calibra la mirada; el puntero aparecerá al detectar tus ojos.',
+                true
+            );
 
             var ultimo = performance.now();
             var procesar = function () {
@@ -1205,7 +1294,14 @@
                                 var miradaFiltrada = utilidadesGestosOculares
                                     ? utilidadesGestosOculares.medianaMirada(historialMirada.slice(-5))
                                     : mirada;
-                                var posicion = utilidadesGestosOculares.mapearMirada(miradaFiltrada, puntosCalibracion);
+                                var posicion = puntosCalibracion
+                                    ? utilidadesGestosOculares.mapearMirada(miradaFiltrada, puntosCalibracion)
+                                    : calibracionActual
+                                        ? {
+                                            x: Math.max(0.03, Math.min(0.97, (miradaFiltrada.x - 0.18) / 0.64)),
+                                            y: Math.max(0.03, Math.min(0.97, (miradaFiltrada.y - 0.18) / 0.64))
+                                        }
+                                        : null;
                                 if (posicion && cursorOcular) {
                                     var transcurrido = ultimaActualizacionMirada
                                         ? ahora - ultimaActualizacionMirada
@@ -1227,6 +1323,12 @@
                                         cursorOcular.style.top = siguienteY + 'px';
                                     }
                                     cursorOcular.style.display = 'block';
+                                    if (calibracionActual) {
+                                        cursorOcular.setAttribute('data-state', 'calibrando');
+                                        calibracionActual.estado.textContent = 'Ojos detectados. El puntero es una estimación; confirma el punto con dos parpadeos.';
+                                    } else {
+                                        cursorOcular.removeAttribute('data-state');
+                                    }
                                 }
                             } else {
                                 historialMirada = [];
@@ -1243,6 +1345,9 @@
                                 if (gesto === 'no') cancelarOcularContextualmente();
                             }
                         } else if (!tieneRostro) {
+                            if (calibracionActual && calibracionActual.estado) {
+                                calibracionActual.estado.textContent = 'No se detecta el rostro. Centra la cara, mejora la iluminación y mira a la cámara.';
+                            }
                             historialMirada = [];
                             miradaSuavizada = null;
                             ultimaActualizacionMirada = 0;
@@ -1396,25 +1501,117 @@
         return limpiezaCompleta;
     }
 
+    function iniciarSeguimientoPersistido() {
+        if (
+            leerClave(claveOcular, ['1']) === '1' &&
+            leerClave(claveConsentimientoOcular, ['1']) === '1'
+        ) {
+            iniciarSeguimientoOcular();
+        }
+    }
+
     agregarControlesCalibracion();
     actualizarEstadoOcular('Seguimiento desactivado. La cámara solo se activa después de tu consentimiento.', false);
+    iniciarSeguimientoPersistido();
     window.addEventListener('pagehide', detenerSeguimientoOcular);
     window.addEventListener('pagehide', function () {
         detenerReconocimientoVoz('Micrófono apagado al salir de la página.', false);
+        if ('speechSynthesis' in window) {
+            identificadorLecturaVoz++;
+            window.speechSynthesis.cancel();
+        }
     });
+
+    function actualizarEstadoLectura(texto) {
+        document.querySelectorAll('[data-accesibilidad="lectura"]').forEach(function (boton) {
+            var estado = boton.nextElementSibling &&
+                boton.nextElementSibling.classList.contains('estado-lectura-voz')
+                ? boton.nextElementSibling
+                : null;
+            if (!estado) {
+                estado = document.createElement('p');
+                estado.className = 'estado-lectura-voz';
+                estado.setAttribute('role', 'status');
+                estado.setAttribute('aria-live', 'polite');
+                estado.id = 'estado-lectura-voz-' + (++secuenciaEstadoLecturaVoz);
+                boton.insertAdjacentElement('afterend', estado);
+                var referencia = boton.getAttribute('aria-describedby');
+                boton.setAttribute(
+                    'aria-describedby',
+                    referencia ? referencia + ' ' + estado.id : estado.id
+                );
+            }
+            estado.textContent = texto;
+        });
+    }
 
     function leerTexto(texto) {
         if (!('speechSynthesis' in window) || leerClave(claveLectura, ['1']) !== '1') return;
+        var lectura = ++identificadorLecturaVoz;
         window.speechSynthesis.cancel();
-        var enunciado = new SpeechSynthesisUtterance(texto);
-        enunciado.lang = 'es-MX';
-        enunciado.rate = 0.95;
-        window.speechSynthesis.speak(enunciado);
+        var voces = window.speechSynthesis.getVoices();
+        var vozEspanol = voces.find(function (voz) {
+            return /^es-MX$/i.test(voz.lang);
+        }) || voces.find(function (voz) {
+            return /^es(-|$)/i.test(voz.lang);
+        });
+        var fragmentos = [];
+        var fragmentoActual = '';
+        texto.trim().split(/\s+/).forEach(function (palabra) {
+            if (fragmentoActual && fragmentoActual.length + palabra.length + 1 > 240) {
+                fragmentos.push(fragmentoActual);
+                fragmentoActual = '';
+            }
+            if (palabra.length > 240) {
+                for (var inicio = 0; inicio < palabra.length; inicio += 240) {
+                    if (fragmentoActual) {
+                        fragmentos.push(fragmentoActual);
+                        fragmentoActual = '';
+                    }
+                    fragmentos.push(palabra.slice(inicio, inicio + 240));
+                }
+            } else {
+                fragmentoActual += (fragmentoActual ? ' ' : '') + palabra;
+            }
+        });
+        if (fragmentoActual) fragmentos.push(fragmentoActual);
+        if (!fragmentos.length) return;
+        actualizarEstadoLectura('Leyendo en voz alta. Desactiva la opción de lectura para detener.');
+        fragmentos.forEach(function (fragmento) {
+            var enunciado = new SpeechSynthesisUtterance(fragmento.trim());
+            enunciado.lang = vozEspanol ? vozEspanol.lang : 'es-MX';
+            enunciado.voice = vozEspanol || null;
+            enunciado.rate = 0.9;
+            enunciado.onerror = function () {
+                if (lectura === identificadorLecturaVoz) {
+                    actualizarEstadoLectura('La lectura en voz alta no pudo continuar. Vuelve a intentarlo.');
+                }
+            };
+            enunciado.onend = function () {
+                if (
+                    lectura === identificadorLecturaVoz &&
+                    enunciado === ultimoEnunciado
+                ) {
+                    actualizarEstadoLectura('Lectura finalizada.');
+                }
+            };
+            window.speechSynthesis.speak(enunciado);
+            ultimoEnunciado = enunciado;
+        });
     }
+
+    var ultimoEnunciado = null;
 
     document.addEventListener('click', function (evento) {
         if (leerClave(claveLectura, ['1']) !== '1') return;
         var objetivo = evento.target.closest('a, button, label, h1, h2, h3, p');
+        if (
+            objetivo &&
+            (
+                objetivo.closest('[data-accesibilidad]') ||
+                objetivo.closest('[role="status"]')
+            )
+        ) return;
         if (objetivo) leerTexto((objetivo.innerText || objetivo.textContent || '').trim());
     });
 
