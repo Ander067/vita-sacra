@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     crearDetectorGestos,
+    detectarCierreOcular,
     mapearMirada,
     miradaEstable,
     medianaMirada,
@@ -69,12 +70,22 @@ test('maps gaze coordinates through calibration and clamps them to the screen ma
 test('smooths small gaze jitter but responds faster to deliberate large movements', function () {
     var actual = { x: 0.5, y: 0.5 };
     var jitter = suavizarMirada(actual, { x: 0.51, y: 0.49 }, 60);
+    var smallMovement = suavizarMirada(actual, { x: 0.52, y: 0.5 }, 60);
     var intentional = suavizarMirada(actual, { x: 0.8, y: 0.8 }, 60);
 
     assert.ok(jitter.x > actual.x && jitter.x < 0.51);
     assert.ok(jitter.y < actual.y && jitter.y > 0.49);
-    assert.ok(intentional.x > 0.7);
-    assert.ok(intentional.y > 0.7);
+    assert.ok(smallMovement.x > 0.507);
+    assert.ok(intentional.x > 0.76);
+    assert.ok(intentional.y > 0.76);
+});
+
+test('detects moderate bilateral blinks with hysteresis and ignores one-eye noise', function () {
+    assert.equal(detectarCierreOcular(0.57, 0.58, false), true);
+    assert.equal(detectarCierreOcular(0.4, 0.34, true), true);
+    assert.equal(detectarCierreOcular(0.57, 0.4, false), false);
+    assert.equal(detectarCierreOcular(0.31, 0.31, true), false);
+    assert.equal(detectarCierreOcular(NaN, 0.8, false), false);
 });
 
 test('does not smooth across a long tracking pause or accept invalid gaze points', function () {

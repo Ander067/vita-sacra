@@ -196,8 +196,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($tipo === 'publicacion') {
         $insertarReporte = $mysqli->prepare(
-            "INSERT INTO reportes (usr_id, blog_id, motivo)
-             SELECT ?, bp.id_blog, ?
+            "INSERT INTO reportes (usr_id, blog_id, motivo, estatus)
+             SELECT ?, bp.id_blog, ?, 'pendiente'
              FROM blog_publico bp
              WHERE bp.id_blog = ?
              LIMIT 1"
@@ -211,8 +211,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
     } else {
         $insertarReporte = $mysqli->prepare(
-            "INSERT INTO reportes (usr_id, com_id, motivo)
-             SELECT ?, cp.id_com, ?
+            "INSERT INTO reportes (usr_id, com_id, motivo, estatus)
+             SELECT ?, cp.id_com, ?, 'pendiente'
              FROM comentarios_publicos cp
              WHERE cp.id_com = ?
              LIMIT 1"
