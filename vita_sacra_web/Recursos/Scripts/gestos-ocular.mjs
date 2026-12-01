@@ -7,6 +7,12 @@ function poseValida(pose) {
     return pose && Number.isFinite(pose.yaw) && Number.isFinite(pose.pitch);
 }
 
+export function detectarCierreOcular(ojoIzquierdo, ojoDerecho, cerradoAnteriormente) {
+    if (!Number.isFinite(ojoIzquierdo) || !Number.isFinite(ojoDerecho)) return false;
+    var umbral = cerradoAnteriormente ? 0.32 : 0.56;
+    return ojoIzquierdo > umbral && ojoDerecho > umbral;
+}
+
 export function crearDetectorGestos() {
     var muestrasNeutras = [];
     var referencia = null;
@@ -141,7 +147,7 @@ export function suavizarMirada(anterior, siguiente, milisegundos) {
     }
 
     var distancia = Math.hypot(siguiente.x - anterior.x, siguiente.y - anterior.y);
-    var alphaPorMuestra = distancia > 0.12 ? 0.78 : distancia > 0.04 ? 0.5 : 0.25;
+    var alphaPorMuestra = distancia > 0.1 ? 0.9 : distancia > 0.025 ? 0.62 : 0.38;
     var tiempo = Number.isFinite(milisegundos) ? Math.max(0, Math.min(250, milisegundos)) : 60;
     if (tiempo >= 250) return { x: siguiente.x, y: siguiente.y };
     var alpha = 1 - Math.pow(1 - alphaPorMuestra, tiempo / 60);

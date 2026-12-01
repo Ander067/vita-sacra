@@ -260,7 +260,7 @@ $consultaReportes = $mysqli->prepare(
      LEFT JOIN blog bp
         ON bp.id_blog = c.blog_id
      WHERE r.estatus = 'pendiente'
-     ORDER BY r.fecha ASC, r.id_reporte ASC
+     ORDER BY r.fecha DESC, r.id_reporte DESC
      LIMIT 100"
 );
 

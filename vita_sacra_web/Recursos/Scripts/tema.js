@@ -920,11 +920,6 @@
         mostrarPuntoCalibracion();
     }
 
-    function detectarCierreOcular(ojoIzquierdo, ojoDerecho, cerradoAnteriormente) {
-        var umbral = cerradoAnteriormente ? 0.4 : 0.65;
-        return ojoIzquierdo > umbral && ojoDerecho > umbral;
-    }
-
     function extraerPoseCabeza(puntos) {
         var ojoIzquierdo = puntos[33];
         var ojoDerecho = puntos[263];
@@ -1266,9 +1261,13 @@
                             if (categoria.categoryName === 'eyeBlinkRight') ojoDerecho = categoria.score;
                         });
 
-                        var parpadeo = detectarCierreOcular(ojoIzquierdo, ojoDerecho, parpadeoAnterior);
-                        var ojosAbiertos = ojoIzquierdo < 0.35 && ojoDerecho < 0.35;
-                        var ojosNeutralesAntes = ojosAbiertosConsecutivos >= 8;
+                        var parpadeo = utilidadesGestosOculares.detectarCierreOcular(
+                            ojoIzquierdo,
+                            ojoDerecho,
+                            parpadeoAnterior
+                        );
+                        var ojosAbiertos = ojoIzquierdo < 0.42 && ojoDerecho < 0.42;
+                        var ojosNeutralesAntes = ojosAbiertosConsecutivos >= 3;
                         if (ojosAbiertos) ojosAbiertosConsecutivos++;
                         else ojosAbiertosConsecutivos = 0;
                         if (
@@ -1292,7 +1291,7 @@
                                 historialMirada.push(mirada);
                                 if (historialMirada.length > 24) historialMirada.shift();
                                 var miradaFiltrada = utilidadesGestosOculares
-                                    ? utilidadesGestosOculares.medianaMirada(historialMirada.slice(-5))
+                                    ? utilidadesGestosOculares.medianaMirada(historialMirada.slice(-3))
                                     : mirada;
                                 var posicion = puntosCalibracion
                                     ? utilidadesGestosOculares.mapearMirada(miradaFiltrada, puntosCalibracion)

@@ -326,10 +326,14 @@ function escaparDashboardAdmin($valor): string
                     <strong><?php echo $estadisticas['comentarios']; ?></strong>
                 </article>
 
-                <article class="tarjeta-actividad">
+                <a
+                    class="tarjeta-actividad"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/gestionar_reportes.php"
+                >
                     <p>Reportes pendientes</p>
                     <strong><?php echo $estadisticas['reportes']; ?></strong>
-                </article>
+                    <span>Revisar reportes</span>
+                </a>
 
                 <article class="tarjeta-actividad">
                     <p>Solicitudes de roles</p>

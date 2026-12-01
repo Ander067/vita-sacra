@@ -1163,6 +1163,10 @@ form > input[type="submit"] {
     grid-column: 1 / -1;
 }
 
+.controles-apoyo-accesible .estado-lectura-voz {
+    grid-column: 1 / -1;
+}
+
 .panel-cuenta-global a,
 .panel-cuenta-global form,
 .panel-cuenta-global button {
@@ -1177,7 +1181,6 @@ form > input[type="submit"] {
     .panel-accesibilidad-cuenta .estado-ocular,
     .panel-accesibilidad-cuenta .estado-dictado-voz,
     .panel-accesibilidad-cuenta .estado-lectura-voz,
-    .controles-apoyo-accesible .estado-lectura-voz,
     .panel-accesibilidad-cuenta [data-calibrar-ocular] {
         grid-column: auto;
     }
@@ -1631,7 +1634,7 @@ body.texto-muy-grande .tarjeta {
 
 .controles-apoyo-accesible {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     padding: 0 12px 12px;
 }
@@ -1829,5 +1832,60 @@ body.texto-muy-grande .tarjeta {
 
     .identidad-visitante {
         grid-column: 1 / -1;
+    }
+}
+
+.menu-cuenta-global,
+.resumen-cuenta-global,
+.nombre-global,
+.rol-global {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.panel-cuenta-global[open] {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    width: min(440px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: min(860px, calc(100vh - 32px));
+    max-height: min(860px, calc(100dvh - 32px));
+    margin: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translate(-50%, -50%);
+}
+
+@media (min-width: 761px) {
+    .panel-cuenta-global[open] {
+        top: 16px;
+        left: 252px;
+        width: min(440px, calc(100vw - 268px));
+        max-width: calc(100vw - 268px);
+        transform: none;
+    }
+}
+
+body.texto-grande .controles-apoyo-accesible,
+body.texto-muy-grande .controles-apoyo-accesible,
+body.texto-grande .panel-accesibilidad-cuenta,
+body.texto-muy-grande .panel-accesibilidad-cuenta {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 760px) {
+    .controles-apoyo-accesible {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 520px) {
+    .controles-apoyo-accesible button {
+        min-height: 56px;
+        font-size: 1rem;
     }
 }
