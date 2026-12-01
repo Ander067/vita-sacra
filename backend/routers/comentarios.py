@@ -271,7 +271,8 @@ def consultar_comentarios(
                     c.comentario,
                     c.fecha,
                     c.com_padre_id,
-                    u.nom_usr as autor
+                    u.nom_usr as autor,
+                    u.foto_perfil_url
                 from comentarios c
                 inner join usuario u
                     on c.usr_id = u.id_usr

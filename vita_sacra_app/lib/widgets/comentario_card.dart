@@ -79,6 +79,34 @@ class ComentarioCard extends StatelessWidget {
     ], defecto: 'Usuario');
   }
 
+  String? _crearUrlFotoAutor() {
+    dynamic foto = comentario['foto_perfil_url'];
+    final dynamic autor = comentario['autor'];
+
+    if (foto == null && autor is Map) {
+      foto = autor['foto_perfil_url'];
+    }
+
+    if (foto is! String || foto.trim().isEmpty) {
+      return null;
+    }
+
+    final String ruta = foto.trim();
+    final Uri? uri = Uri.tryParse(ruta);
+
+    if (uri != null && uri.hasScheme) {
+      return uri.scheme == 'https' || uri.scheme == 'http'
+          ? uri.toString()
+          : null;
+    }
+
+    if (!RegExp(r'^/usuarios/fotos/[0-9a-f]{32}\.jpg$').hasMatch(ruta)) {
+      return null;
+    }
+
+    return ApiConfig.crearUri(ruta).toString();
+  }
+
   String _obtenerContenido() {
     return _obtenerTexto([
       'comentario',
@@ -247,14 +275,49 @@ class ComentarioCard extends StatelessWidget {
 
   Widget _construirEncabezado(BuildContext context) {
     final ColorScheme colores = Theme.of(context).colorScheme;
+    final String autor = _obtenerAutor();
+    final String? fotoAutor = _crearUrlFotoAutor();
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        CircleAvatar(
-          radius: 23,
-          backgroundColor: colores.primaryContainer,
-          child: Icon(Icons.person_outline, color: colores.onPrimaryContainer),
+        Semantics(
+          image: true,
+          label: 'Foto de perfil de $autor',
+          child: CircleAvatar(
+            radius: 23,
+            backgroundColor: colores.primaryContainer,
+            child: fotoAutor == null
+                ? Icon(Icons.person_outline, color: colores.onPrimaryContainer)
+                : ClipOval(
+                    child: Image.network(
+                      fotoAutor,
+                      width: 46,
+                      height: 46,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (context, child, progress) {
+                        if (progress == null) {
+                          return child;
+                        }
+
+                        return Center(
+                          child: Icon(
+                            Icons.person_outline,
+                            color: colores.onPrimaryContainer,
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) {
+                        return Center(
+                          child: Icon(
+                            Icons.person_outline,
+                            color: colores.onPrimaryContainer,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -262,7 +325,7 @@ class ComentarioCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _obtenerAutor(),
+                autor,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
