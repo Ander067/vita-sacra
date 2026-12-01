@@ -13,6 +13,7 @@ const String _claveLecturaVoz = 'vita_sacra_lectura_voz';
 const String _claveComandosVoz = 'vita_sacra_comandos_voz';
 const String _claveGestos = 'vita_sacra_gestos';
 const String _claveConsentimientoCamara = 'vita_sacra_consentimiento_camara';
+const List<double> _factoresTextoDisponibles = [1.0, 1.18, 1.35];
 
 // Punto de entrada de la aplicacion.
 Future<void> main() async {
@@ -50,6 +51,8 @@ class VitaSacraAppState extends State<VitaSacraApp> {
   bool _consentimientoCamara = false;
   bool _objetivoGestualSeleccionado = false;
   String? _usuarioPreferenciasId;
+  int _revisionCambioTexto = 0;
+  Future<void> _colaGuardadoTexto = Future<void>.value();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   // Consultar el tema seleccionado.
@@ -69,7 +72,9 @@ class VitaSacraAppState extends State<VitaSacraApp> {
     _temaActual = _leerTemaGuardado();
     _temaDaltonico = widget.preferencias?.getBool(_claveTemaDaltonico) ?? false;
     _altoContraste = widget.preferencias?.getBool(_claveAltoContraste) ?? false;
-    _factorTexto = widget.preferencias?.getDouble(_claveTamanoTexto) ?? 1.0;
+    _factorTexto = _normalizarFactorTexto(
+      widget.preferencias?.getDouble(_claveTamanoTexto),
+    );
     _lecturaVoz = widget.preferencias?.getBool(_claveLecturaVoz) ?? false;
     _comandosVozHabilitados =
         widget.preferencias?.getBool(_claveComandosVoz) ?? false;
@@ -96,6 +101,7 @@ class VitaSacraAppState extends State<VitaSacraApp> {
         ? null
         : identidad;
     if (_usuarioPreferenciasId == nuevaIdentidad) return;
+    _revisionCambioTexto++;
 
     final preferencias = widget.preferencias;
     if (nuevaIdentidad == null) {
@@ -110,7 +116,9 @@ class VitaSacraAppState extends State<VitaSacraApp> {
             : ThemeMode.system;
         _temaDaltonico = preferencias?.getBool(_claveTemaDaltonico) ?? false;
         _altoContraste = preferencias?.getBool(_claveAltoContraste) ?? false;
-        _factorTexto = preferencias?.getDouble(_claveTamanoTexto) ?? 1.0;
+        _factorTexto = _normalizarFactorTexto(
+          preferencias?.getDouble(_claveTamanoTexto),
+        );
         _lecturaVoz = preferencias?.getBool(_claveLecturaVoz) ?? false;
         _comandosVozHabilitados =
             preferencias?.getBool(_claveComandosVoz) ?? false;
@@ -193,9 +201,10 @@ class VitaSacraAppState extends State<VitaSacraApp> {
       _altoContraste =
           preferencias?.getBool(clave(_claveAltoContraste)) ??
           (copiarPreferenciasInvitado ? guestContraste : false);
-      _factorTexto =
-          preferencias?.getDouble(clave(_claveTamanoTexto)) ??
-          (copiarPreferenciasInvitado ? guestTexto : 1.0);
+      _factorTexto = _normalizarFactorTexto(
+        preferencias?.getDouble(clave(_claveTamanoTexto)) ??
+            (copiarPreferenciasInvitado ? guestTexto : null),
+      );
       _lecturaVoz =
           preferencias?.getBool(clave(_claveLecturaVoz)) ??
           (copiarPreferenciasInvitado ? guestLectura : false);
@@ -222,6 +231,9 @@ class VitaSacraAppState extends State<VitaSacraApp> {
     final usuario = _usuarioPreferenciasId;
     return usuario == null ? clave : _claveUsuario(clave, usuario);
   }
+
+  double _normalizarFactorTexto(double? factor) =>
+      _factoresTextoDisponibles.contains(factor) ? factor! : 1.0;
 
   ThemeMode _leerTemaGuardado() {
     final String? temaGuardado = widget.preferencias?.getString(
@@ -286,12 +298,39 @@ class VitaSacraAppState extends State<VitaSacraApp> {
   }
 
   Future<void> cambiarTamanoTexto(double factor) async {
-    await widget.preferencias?.setDouble(
-      _claveActual(_claveTamanoTexto),
-      factor,
+    if (!_factoresTextoDisponibles.contains(factor)) {
+      throw ArgumentError.value(factor, 'factor', 'Factor de texto no válido.');
+    }
+
+    if (_factorTexto == factor) return;
+
+    final int revision = ++_revisionCambioTexto;
+    final double factorAnterior = _factorTexto;
+    if (mounted) setState(() => _factorTexto = factor);
+
+    final preferencias = widget.preferencias;
+    if (preferencias == null) return;
+
+    final String clave = _claveActual(_claveTamanoTexto);
+    final Future<void> guardado = _colaGuardadoTexto.then((_) async {
+      final bool guardado = await preferencias.setDouble(clave, factor);
+      if (!guardado) {
+        throw StateError('No fue posible guardar el tamaño de letra.');
+      }
+    });
+    _colaGuardadoTexto = guardado.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
     );
-    if (!mounted) return;
-    setState(() => _factorTexto = factor);
+
+    try {
+      await guardado;
+    } catch (_) {
+      if (mounted && revision == _revisionCambioTexto) {
+        setState(() => _factorTexto = factorAnterior);
+      }
+      rethrow;
+    }
   }
 
   Future<void> cambiarLecturaVoz(bool activa) async {

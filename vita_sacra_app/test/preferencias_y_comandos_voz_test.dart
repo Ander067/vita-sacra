@@ -120,4 +120,27 @@ void main() {
     expect(app.temaDaltonico, isFalse);
     expect(app.comandosVozHabilitados, isFalse);
   });
+
+  testWidgets('el tamaño de texto se actualiza al instante y valida el valor', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'vita_sacra_tamano_texto': 1.24});
+    final preferencias = await SharedPreferences.getInstance();
+    await tester.pumpWidget(VitaSacraApp(preferencias: preferencias));
+
+    final context = tester.element(find.text('Preparando Vita Sacra...'));
+    final app = VitaSacraApp.of(context)!;
+    expect(app.factorTexto, 1.0);
+
+    final Future<void> cambio = app.cambiarTamanoTexto(1.35);
+    expect(app.factorTexto, 1.35);
+    await cambio;
+    await tester.pump();
+
+    final contextoTexto = tester.element(find.text('Preparando Vita Sacra...'));
+    expect(MediaQuery.textScalerOf(contextoTexto).scale(10), 13.5);
+    expect(preferencias.getDouble('vita_sacra_tamano_texto'), 1.35);
+    await expectLater(app.cambiarTamanoTexto(1.2), throwsArgumentError);
+    expect(app.factorTexto, 1.35);
+  });
 }

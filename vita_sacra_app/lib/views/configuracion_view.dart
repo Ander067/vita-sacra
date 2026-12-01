@@ -366,8 +366,14 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
               ButtonSegment(value: 1.35, label: Text('Muy grande')),
             ],
             selected: {tamanoTexto},
-            onSelectionChanged: (seleccion) {
-              aplicacion?.cambiarTamanoTexto(seleccion.first);
+            onSelectionChanged: (seleccion) async {
+              try {
+                await aplicacion?.cambiarTamanoTexto(seleccion.first);
+              } catch (_) {
+                if (mounted) {
+                  _mostrarMensaje('No fue posible guardar el tamaño de letra.');
+                }
+              }
             },
           ),
           const SizedBox(height: 12),
