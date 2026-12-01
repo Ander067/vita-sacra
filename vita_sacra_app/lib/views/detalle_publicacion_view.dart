@@ -293,6 +293,107 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
     return valor.toString();
   }
 
+  String _nombrePlantillaSeleccionada() {
+    final String nombre = _obtenerTexto('plantilla').trim().toLowerCase();
+    if (const {'clasica', 'divulgativa', 'visual'}.contains(nombre)) {
+      return nombre;
+    }
+
+    switch (_convertirEntero(_publicacion?['plantilla_id'])) {
+      case 2:
+        return 'divulgativa';
+      case 3:
+        return 'visual';
+      default:
+        return 'clasica';
+    }
+  }
+
+  Widget _construirEncabezadoPlantilla(String titulo, ColorScheme colores) {
+    final String plantilla = _nombrePlantillaSeleccionada();
+    final String etiqueta = switch (plantilla) {
+      'divulgativa' => 'Plantilla divulgativa',
+      'visual' => 'Plantilla visual',
+      _ => 'Plantilla clásica',
+    };
+    final TextStyle estiloTitulo = TextStyle(
+      fontSize: plantilla == 'visual' ? 29 : 25,
+      fontWeight: FontWeight.bold,
+      color: colores.primary,
+    );
+
+    if (plantilla == 'visual') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _construirImagen(),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: colores.primaryContainer,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  etiqueta,
+                  style: TextStyle(color: colores.onPrimaryContainer),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  titulo,
+                  textAlign: TextAlign.center,
+                  style: estiloTitulo.copyWith(
+                    color: colores.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (plantilla == 'divulgativa') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colores.surfaceContainerLow,
+              border: Border(
+                left: BorderSide(color: colores.primary, width: 5),
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(etiqueta, style: TextStyle(color: colores.primary)),
+                const SizedBox(height: 8),
+                Text(titulo, style: estiloTitulo),
+              ],
+            ),
+          ),
+          _construirImagen(),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _construirImagen(),
+        const SizedBox(height: 22),
+        Text(titulo, style: estiloTitulo),
+      ],
+    );
+  }
+
   // Mostrar un mensaje informativo.
   void _mostrarMensaje(String mensaje) {
     if (!mounted) {
@@ -839,20 +940,7 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          // Imagen principal de la publicacion.
-          _construirImagen(),
-
-          const SizedBox(height: 22),
-
-          // Titulo del articulo.
-          Text(
-            titulo,
-            style: TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-              color: colores.primary,
-            ),
-          ),
+          _construirEncabezadoPlantilla(titulo, colores),
 
           const SizedBox(height: 14),
 
@@ -1117,7 +1205,19 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
       if (contenido.isNotEmpty) partes.add(contenido);
     }
 
-    await LecturaVozService.instance.leer(partes.join('. '));
+    try {
+      await LecturaVozService.instance.leer(partes.join('. '));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No fue posible leer el artículo. Comprueba la voz instalada en el dispositivo.',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -1133,10 +1233,21 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
         centerTitle: true,
         actions: [
           if (VitaSacraApp.of(context)?.lecturaVoz == true)
-            IconButton(
-              tooltip: 'Leer artículo en voz alta',
-              onPressed: _leerArticulo,
-              icon: const Icon(Icons.volume_up_outlined),
+            ValueListenableBuilder<bool>(
+              valueListenable: LecturaVozService.instance.leyendo,
+              builder: (context, leyendo, _) => IconButton(
+                tooltip: leyendo
+                    ? 'Detener lectura en voz alta'
+                    : 'Leer artículo en voz alta',
+                onPressed: leyendo
+                    ? LecturaVozService.instance.detener
+                    : _leerArticulo,
+                icon: Icon(
+                  leyendo
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
+                ),
+              ),
             ),
           if (_publicacion != null)
             CompartirPublicacionButton(

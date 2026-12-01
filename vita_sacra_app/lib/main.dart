@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config/app_theme.dart';
+import 'services/seguimiento_ocular_service.dart';
 import 'views/splash_view.dart';
 
 const String _claveTemaPreferido = 'vita_sacra_theme_mode';
@@ -11,6 +12,7 @@ const String _claveTamanoTexto = 'vita_sacra_tamano_texto';
 const String _claveLecturaVoz = 'vita_sacra_lectura_voz';
 const String _claveComandosVoz = 'vita_sacra_comandos_voz';
 const String _claveGestos = 'vita_sacra_gestos';
+const String _claveConsentimientoCamara = 'vita_sacra_consentimiento_camara';
 
 // Punto de entrada de la aplicacion.
 Future<void> main() async {
@@ -45,7 +47,10 @@ class VitaSacraAppState extends State<VitaSacraApp> {
   bool _lecturaVoz = false;
   bool _comandosVozHabilitados = false;
   bool _gestosHabilitados = false;
+  bool _consentimientoCamara = false;
+  bool _objetivoGestualSeleccionado = false;
   String? _usuarioPreferenciasId;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   // Consultar el tema seleccionado.
   ThemeMode get temaActual => _temaActual;
@@ -55,6 +60,8 @@ class VitaSacraAppState extends State<VitaSacraApp> {
   bool get lecturaVoz => _lecturaVoz;
   bool get comandosVozHabilitados => _comandosVozHabilitados;
   bool get gestosHabilitados => _gestosHabilitados;
+  bool get consentimientoCamara => _consentimientoCamara;
+  bool get objetivoGestualSeleccionado => _objetivoGestualSeleccionado;
 
   @override
   void initState() {
@@ -67,6 +74,9 @@ class VitaSacraAppState extends State<VitaSacraApp> {
     _comandosVozHabilitados =
         widget.preferencias?.getBool(_claveComandosVoz) ?? false;
     _gestosHabilitados = widget.preferencias?.getBool(_claveGestos) ?? false;
+    _consentimientoCamara =
+        widget.preferencias?.getBool(_claveConsentimientoCamara) ?? false;
+    _configurarControlesGestuales();
   }
 
   String _claveUsuario(String clave, String usuario) =>
@@ -105,7 +115,10 @@ class VitaSacraAppState extends State<VitaSacraApp> {
         _comandosVozHabilitados =
             preferencias?.getBool(_claveComandosVoz) ?? false;
         _gestosHabilitados = preferencias?.getBool(_claveGestos) ?? false;
+        _consentimientoCamara =
+            preferencias?.getBool(_claveConsentimientoCamara) ?? false;
       });
+      await SeguimientoOcularService.instance.detener();
       return;
     }
 
@@ -117,6 +130,7 @@ class VitaSacraAppState extends State<VitaSacraApp> {
     final guestLectura = _lecturaVoz;
     final guestComandos = _comandosVozHabilitados;
     final guestGestos = _gestosHabilitados;
+    final guestConsentimientoCamara = _consentimientoCamara;
     String clave(String key) => _claveUsuario(key, nuevaIdentidad);
     const clavesPreferencias = [
       _claveTemaPreferido,
@@ -126,21 +140,40 @@ class VitaSacraAppState extends State<VitaSacraApp> {
       _claveLecturaVoz,
       _claveComandosVoz,
       _claveGestos,
+      _claveConsentimientoCamara,
     ];
-    final tienePreferencias = clavesPreferencias.any(
-      (key) => preferencias?.containsKey(clave(key)) == true,
-    );
+    final tienePreferenciasDeCuenta =
+        preferencias != null &&
+        clavesPreferencias.any(
+          (clavePreferencia) =>
+              preferencias.containsKey(clave(clavePreferencia)),
+        );
     final copiarPreferenciasInvitado =
-        puedeMigrarPreferenciasInvitado && !tienePreferencias;
+        puedeMigrarPreferenciasInvitado && !tienePreferenciasDeCuenta;
 
     if (preferencias != null && copiarPreferenciasInvitado) {
-      await preferencias.setString(clave(_claveTemaPreferido), guestTheme);
-      await preferencias.setBool(clave(_claveTemaDaltonico), guestDaltonico);
-      await preferencias.setBool(clave(_claveAltoContraste), guestContraste);
-      await preferencias.setDouble(clave(_claveTamanoTexto), guestTexto);
-      await preferencias.setBool(clave(_claveLecturaVoz), guestLectura);
-      await preferencias.setBool(clave(_claveComandosVoz), guestComandos);
-      await preferencias.setBool(clave(_claveGestos), guestGestos);
+      final valoresInvitado = <String, Object>{
+        _claveTemaPreferido: guestTheme,
+        _claveTemaDaltonico: guestDaltonico,
+        _claveAltoContraste: guestContraste,
+        _claveTamanoTexto: guestTexto,
+        _claveLecturaVoz: guestLectura,
+        _claveComandosVoz: guestComandos,
+        _claveGestos: guestGestos,
+        _claveConsentimientoCamara: guestConsentimientoCamara,
+      };
+      for (final entrada in valoresInvitado.entries) {
+        final destino = clave(entrada.key);
+        if (preferencias.containsKey(destino)) continue;
+        switch (entrada.value) {
+          case String valor:
+            await preferencias.setString(destino, valor);
+          case bool valor:
+            await preferencias.setBool(destino, valor);
+          case double valor:
+            await preferencias.setDouble(destino, valor);
+        }
+      }
     }
 
     if (!mounted) return;
@@ -172,7 +205,17 @@ class VitaSacraAppState extends State<VitaSacraApp> {
       _gestosHabilitados =
           preferencias?.getBool(clave(_claveGestos)) ??
           (copiarPreferenciasInvitado ? guestGestos : false);
+      _consentimientoCamara =
+          preferencias?.getBool(clave(_claveConsentimientoCamara)) ??
+          (copiarPreferenciasInvitado ? guestConsentimientoCamara : false);
     });
+
+    final seguimiento = SeguimientoOcularService.instance;
+    if (_gestosHabilitados && _consentimientoCamara) {
+      await seguimiento.activar();
+    } else if (seguimiento.activo || seguimiento.pausado) {
+      await seguimiento.detener();
+    }
   }
 
   String _claveActual(String clave) {
@@ -270,11 +313,90 @@ class VitaSacraAppState extends State<VitaSacraApp> {
     await widget.preferencias?.setBool(_claveActual(_claveGestos), activos);
     if (!mounted) return;
     setState(() => _gestosHabilitados = activos);
+    final seguimiento = SeguimientoOcularService.instance;
+    if (!activos) {
+      await seguimiento.detener();
+    } else if (_consentimientoCamara &&
+        !seguimiento.activo &&
+        !seguimiento.pausado) {
+      await seguimiento.activar();
+    }
+  }
+
+  Future<void> cambiarConsentimientoCamara(bool aceptado) async {
+    await widget.preferencias?.setBool(
+      _claveActual(_claveConsentimientoCamara),
+      aceptado,
+    );
+    if (!mounted) return;
+    setState(() => _consentimientoCamara = aceptado);
+    if (!aceptado) {
+      await SeguimientoOcularService.instance.detener();
+    } else if (_gestosHabilitados &&
+        !SeguimientoOcularService.instance.activo &&
+        !SeguimientoOcularService.instance.pausado) {
+      await SeguimientoOcularService.instance.activar();
+    }
+  }
+
+  void _configurarControlesGestuales() {
+    final seguimiento = SeguimientoOcularService.instance;
+    seguimiento.onTargetMove = (direccion) {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return;
+      final scope = FocusScope.of(context);
+      if (direccion == DireccionObjetivo.derecha ||
+          direccion == DireccionObjetivo.abajo) {
+        scope.nextFocus();
+      } else {
+        scope.previousFocus();
+      }
+      _actualizarSeleccionGestual(false);
+    };
+    seguimiento.onDoubleBlink = () {
+      if (FocusManager.instance.primaryFocus?.context == null) {
+        seguimiento.estado.value = 'No hay un control enfocado. Mueve el rostro para cambiar el objetivo.';
+        return;
+      }
+      _actualizarSeleccionGestual(true);
+      seguimiento.estado.value = 'Objetivo seleccionado. Asiente para confirmar o niega para cancelar.';
+    };
+    seguimiento.onNodConfirm = () {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (!_objetivoGestualSeleccionado) {
+        seguimiento.estado.value =
+            'Primero haz dos parpadeos para seleccionar un control.';
+        return;
+      }
+      if (context == null) {
+        seguimiento.estado.value =
+            'No hay un control enfocado que se pueda confirmar.';
+        return;
+      }
+      Actions.maybeInvoke(context, const ActivateIntent());
+      _actualizarSeleccionGestual(false);
+      seguimiento.estado.value =
+          'Confirmación enviada al control seleccionado.';
+    };
+    seguimiento.onShakeCancel = () {
+      if (_objetivoGestualSeleccionado) {
+        _actualizarSeleccionGestual(false);
+        seguimiento.estado.value = 'Selección cancelada.';
+        return;
+      }
+      _navigatorKey.currentState?.maybePop();
+    };
+  }
+
+  void _actualizarSeleccionGestual(bool seleccionado) {
+    if (!mounted || _objetivoGestualSeleccionado == seleccionado) return;
+    setState(() => _objetivoGestualSeleccionado = seleccionado);
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Vita Sacra',
       debugShowCheckedModeBanner: false,
       theme: _temaDaltonico
@@ -292,7 +414,53 @@ class VitaSacraAppState extends State<VitaSacraApp> {
         return MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(_factorTexto)),
-          child: child ?? const SizedBox.shrink(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              child ?? const SizedBox.shrink(),
+              ValueListenableBuilder<Offset?>(
+                valueListenable:
+                    SeguimientoOcularService.instance.posicionObjetivo,
+                builder: (context, posicion, _) {
+                  if (posicion == null ||
+                      !SeguimientoOcularService.instance.activo) {
+                    return const SizedBox.shrink();
+                  }
+                  final size = MediaQuery.sizeOf(context);
+                  return Positioned(
+                    left: (posicion.dx * size.width - 14)
+                        .clamp(0.0, size.width - 28)
+                        .toDouble(),
+                    top: (posicion.dy * size.height - 14)
+                        .clamp(0.0, size.height - 28)
+                        .toDouble(),
+                    child: IgnorePointer(
+                      child: Semantics(
+                        label: 'Puntero aproximado de seguimiento facial',
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
+                            border: Border.all(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 3,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black38, blurRadius: 6),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         );
       },
       home: const SplashView(),

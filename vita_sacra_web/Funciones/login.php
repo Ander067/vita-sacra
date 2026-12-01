@@ -499,13 +499,13 @@ if (campoGetLogin('registro') === '1') {
         <details class="panel-apoyo-accesible" open>
             <summary>Opciones de apoyo accesible</summary>
             <div class="controles-apoyo-accesible" role="group" aria-label="Opciones de lectura, dictado y seguimiento">
-                <button type="button" data-accesibilidad="lectura" aria-pressed="false">
+                <button type="button" data-accesibilidad="lectura" role="switch" aria-checked="false">
                     Lectura en voz alta
                 </button>
-                <button type="button" data-accesibilidad="dictado" aria-pressed="false">
+                <button type="button" data-accesibilidad="dictado" role="switch" aria-checked="false">
                     Dictado por voz
                 </button>
-                <button type="button" data-accesibilidad="ocular" aria-pressed="false">
+                <button type="button" data-accesibilidad="ocular" role="switch" aria-checked="false">
                     Seguimiento ocular
                 </button>
                 <p class="estado-ocular" role="status" aria-live="polite">Seguimiento desactivado.</p>

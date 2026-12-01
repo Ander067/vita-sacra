@@ -480,6 +480,8 @@ def consultar_publicacion(
             text("""
                 select
                     b.*,
+                    v.plantilla_id_snapshot as plantilla_id,
+                    p.nombre as plantilla,
                     c.nombre as categoria,
                     u.nom_usr as autor,
                     (
@@ -489,6 +491,10 @@ def consultar_publicacion(
                         and r.decision = 'aprobada'
                     ) as fecha_revision
                 from blog_publico b
+                inner join versiones_blog v
+                    on v.id_version = b.id_version
+                inner join plantillas p
+                    on p.id_plantilla = v.plantilla_id_snapshot
                 inner join categorias c
                     on b.categoria_id = c.id_categoria
                 inner join usuario u
