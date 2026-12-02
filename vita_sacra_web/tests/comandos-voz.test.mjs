@@ -10,9 +10,25 @@ import {
 test('parses navigation, field selection, dictation, stop, and cancel commands', function () {
     assert.deepEqual(analizarComandoVoz('Ir a Publicaciones'), { tipo: 'seccion', nombre: 'publicaciones' });
     assert.deepEqual(analizarComandoVoz('SELECCIONAR correo electrónico'), { tipo: 'campo', nombre: 'correo electronico' });
-    assert.deepEqual(analizarComandoVoz('dictar'), { tipo: 'dictar' });
+    assert.deepEqual(analizarComandoVoz('seleccionar'), { tipo: 'activar_comandos' });
+    assert.deepEqual(analizarComandoVoz('redactar'), { tipo: 'dictar' });
     assert.deepEqual(analizarComandoVoz('detener dictado'), { tipo: 'detener' });
     assert.deepEqual(analizarComandoVoz('cancelar'), { tipo: 'cancelar' });
+});
+
+test('parses field exit, one-step and confirmed bulk deletion, and scrolling', function () {
+    assert.deepEqual(analizarComandoVoz('salir'), { tipo: 'salir_campo' });
+    assert.deepEqual(analizarComandoVoz('no'), { tipo: 'salir_campo' });
+    assert.deepEqual(analizarComandoVoz('borrar'), { tipo: 'borrar_uno' });
+    assert.deepEqual(analizarComandoVoz('borrar todo'), { tipo: 'borrar_todo' });
+    assert.deepEqual(analizarComandoVoz('desplazar hacia arriba'), {
+        tipo: 'desplazar',
+        direccion: 'arriba'
+    });
+    assert.deepEqual(analizarComandoVoz('desplazar hacia abajo'), {
+        tipo: 'desplazar',
+        direccion: 'abajo'
+    });
 });
 
 test('resolves only unique available sections and explicitly named fields', function () {

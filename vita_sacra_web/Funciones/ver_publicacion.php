@@ -32,15 +32,9 @@ if (isset($_SESSION['id_usr']) && verificarUsuarioActual($mysqli)) {
 }
 
 if (in_array('administrador', $rolesActuales, true)) {
-    header(
-        'Location: ' . RUTA_WEB . '/Dashboards/dashboard_admin.php',
-        true,
-        303
-    );
-    exit;
-}
-
-if (!$usuario) {
+    $rolCabecera = 'administrador';
+    $nombreCabecera = $usuario['nom_usr'] ?? 'Administración';
+} elseif (!$usuario) {
     $rolCabecera = 'visitante';
     $nombreCabecera = 'Invitado';
 } elseif (in_array('autor', $rolesActuales, true)) {
@@ -186,34 +180,42 @@ $miValoracion = null;
 if ($idPublicacion !== false) {
     $consultaPublicacion = $mysqli->prepare(
         "SELECT
-            bp.id_blog,
-            bp.usr_id,
-            bp.titulo,
-            bp.`desc`,
-            bp.img,
-            bp.tipo,
-            bp.fecha_publicacion,
-            bp.advertencia,
-            bp.id_version,
+            b.id_blog,
+            b.usr_id,
+            v.titulo_snapshot AS titulo,
+            v.descripcion_snapshot AS `desc`,
+            v.imagen_snapshot AS img,
+            v.tipo_snapshot AS tipo,
+            b.fecha_publicacion,
+            v.advertencia,
+            v.id_version,
             v.plantilla_id_snapshot,
             p.nombre AS plantilla,
             c.nombre AS categoria,
             u.nom_usr AS autor,
             u.enlace_apoyo AS enlace_apoyo
-         FROM blog_publico bp
+         FROM blog b
          INNER JOIN versiones_blog v
-            ON v.id_version = bp.id_version
+            ON v.blog_id = b.id_blog
+           AND v.numero = b.version_publica
          LEFT JOIN plantillas p
             ON p.id_plantilla = v.plantilla_id_snapshot
          LEFT JOIN categorias c
-            ON c.id_categoria = bp.categoria_id
+            ON c.id_categoria = v.categoria_id_snapshot
          LEFT JOIN usuario u
-            ON u.id_usr = bp.usr_id
-         WHERE bp.id_blog = ?
+            ON u.id_usr = b.usr_id
+         WHERE b.id_blog = ?
+           AND (b.estatus = 'publicado' OR ? = 1)
          LIMIT 1"
     );
 
-    $consultaPublicacion->bind_param('i', $idPublicacion);
+    $esAdministrador = in_array('administrador', $rolesActuales, true);
+    $permiteVistaModeracion = $esAdministrador ? 1 : 0;
+    $consultaPublicacion->bind_param(
+        'ii',
+        $idPublicacion,
+        $permiteVistaModeracion
+    );
     $consultaPublicacion->execute();
     $publicacion = $consultaPublicacion
         ->get_result()

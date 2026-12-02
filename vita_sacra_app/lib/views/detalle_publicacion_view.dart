@@ -8,6 +8,7 @@ import '../services/lectura_voz_service.dart';
 import '../widgets/compartir_publicacion_button.dart';
 import 'anatomia_3d_view.dart';
 import 'comentarios_view.dart';
+import 'reportar_contenido_view.dart';
 
 bool estrellaSeleccionada(int estrella, int? valorSeleccionado) {
   return valorSeleccionado != null &&
@@ -415,6 +416,20 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
       context,
       MaterialPageRoute(
         builder: (context) => ComentariosView(idBlog: widget.idBlog),
+      ),
+    );
+  }
+
+  void _reportarPublicacion() {
+    if (_publicacion == null || widget.idBlog <= 0) {
+      _mostrarMensaje('No fue posible identificar la publicacion.');
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ReportarContenidoView(idBlog: widget.idBlog),
       ),
     );
   }
@@ -1086,6 +1101,17 @@ class _DetallePublicacionViewState extends State<DetallePublicacionView> {
                     ),
                   ),
                 ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _reportarPublicacion,
+                icon: const Icon(Icons.flag_outlined),
+                label: const Text('Reportar publicación'),
               ),
             ),
 

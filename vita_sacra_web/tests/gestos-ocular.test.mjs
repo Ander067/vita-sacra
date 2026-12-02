@@ -6,6 +6,7 @@ import {
     mapearMirada,
     miradaEstable,
     medianaMirada,
+    orientarMirada,
     suavizarMirada
 } from '../Recursos/Scripts/gestos-ocular.mjs';
 
@@ -65,6 +66,21 @@ test('maps gaze coordinates through calibration and clamps them to the screen ma
         { x: 1, y: 1 },
         { x: [1, 0, 0.2], y: [0, 1, -1.2] }
     ), { x: 0.97, y: 0.03 });
+});
+
+test('keeps gaze axes aligned with a mirrored camera preview', function () {
+    var calibracion = { x: [1, 0, 0], y: [0, 1, 0] };
+    var miradaIzquierda = orientarMirada({ x: 0.8, y: 0.5 }, true);
+    var miradaDerecha = orientarMirada({ x: 0.2, y: 0.5 }, true);
+    var miradaArriba = orientarMirada({ x: 0.5, y: 0.2 }, true);
+    var miradaAbajo = orientarMirada({ x: 0.5, y: 0.8 }, true);
+
+    assert.ok(mapearMirada(miradaIzquierda, calibracion).x <
+        mapearMirada(miradaDerecha, calibracion).x);
+    assert.ok(mapearMirada(miradaArriba, calibracion).y <
+        mapearMirada(miradaAbajo, calibracion).y);
+    assert.deepEqual(orientarMirada({ x: 0.2, y: 0.3 }, false), { x: 0.2, y: 0.3 });
+    assert.equal(orientarMirada({ x: NaN, y: 0.3 }, true), null);
 });
 
 test('smooths small gaze jitter but responds faster to deliberate large movements', function () {

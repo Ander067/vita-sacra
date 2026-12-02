@@ -2,6 +2,58 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vita_sacra_app/services/seguimiento_ocular_service.dart';
 
 void main() {
+  group('Mapeo del seguimiento facial', () {
+    test('invierte solo el eje horizontal para la cámara frontal espejada', () {
+      expect(
+        mapearCentroRostroACoordenadaUsuario(
+          0.2,
+          0.3,
+          reflejarHorizontalmente: true,
+        ),
+        const Offset(0.8, 0.3),
+      );
+      final derecha = mapearCentroRostroACoordenadaUsuario(
+        0.8,
+        0.3,
+        reflejarHorizontalmente: true,
+      )!;
+      expect(derecha.dx, closeTo(0.2, 0.000001));
+      expect(derecha.dy, closeTo(0.3, 0.000001));
+      final abajo = mapearCentroRostroACoordenadaUsuario(
+        0.2,
+        0.8,
+        reflejarHorizontalmente: false,
+      )!;
+      expect(abajo.dx, closeTo(0.2, 0.000001));
+      expect(abajo.dy, closeTo(0.8, 0.000001));
+      expect(
+        mapearCentroRostroACoordenadaUsuario(
+          double.nan,
+          0.5,
+          reflejarHorizontalmente: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('suaviza vibración pequeña y sigue movimientos intencionales', () {
+      const anterior = Offset(0.5, 0.5);
+      final vibracion = suavizarObjetivoFacial(
+        anterior,
+        const Offset(0.51, 0.49),
+      );
+      final movimiento = suavizarObjetivoFacial(
+        anterior,
+        const Offset(0.8, 0.8),
+      );
+
+      expect(vibracion.dx, greaterThan(0.5));
+      expect(vibracion.dx, lessThan(0.51));
+      expect(movimiento.dx, greaterThan(0.69));
+      expect(movimiento.dy, greaterThan(0.69));
+    });
+  });
+
   group('ReconocedorGestosSeguimiento', () {
     late ReconocedorGestosSeguimiento reconocedor;
     late DateTime ahora;
@@ -64,6 +116,18 @@ void main() {
       }
       expect(cerrarYReabrir(), isEmpty);
       expect(cerrarYReabrir(), [GestoSeguimiento.dobleParpadeo]);
+    });
+
+    test('un cierre de un solo ojo no genera una selección', () {
+      calibrar();
+      for (var i = 0; i < 5; i++) {
+        muestra();
+      }
+      muestra(ojoIzquierdo: 0.1, ojoDerecho: 0.9, milisegundos: 100);
+      muestra();
+      muestra(ojoIzquierdo: 0.1, ojoDerecho: 0.9, milisegundos: 100);
+      muestra();
+      expect(muestra(), isEmpty);
     });
 
     test(
