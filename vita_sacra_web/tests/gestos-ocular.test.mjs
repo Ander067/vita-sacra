@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     crearDetectorGestos,
+    crearDetectorConFallback,
     detectarCierreOcular,
     mapearMirada,
     miradaEstable,
@@ -9,6 +10,27 @@ import {
     orientarMirada,
     suavizarMirada
 } from '../Recursos/Scripts/gestos-ocular.mjs';
+
+test('falls back to CPU when the GPU delegate is unavailable', async function () {
+    var delegates = [];
+    var detector = { close: function () {} };
+    var vision = {
+        FaceLandmarker: {
+            createFromOptions: async function (files, options) {
+                delegates.push(options.baseOptions.delegate);
+                if (options.baseOptions.delegate === 'GPU') {
+                    throw new Error('GPU unavailable');
+                }
+                return detector;
+            }
+        }
+    };
+    var opciones = { baseOptions: { modelAssetPath: 'face.task' }, runningMode: 'VIDEO' };
+
+    assert.equal(await crearDetectorConFallback(vision, {}, opciones), detector);
+    assert.deepEqual(delegates, ['GPU', 'CPU']);
+    assert.deepEqual(opciones.baseOptions, { modelAssetPath: 'face.task' });
+});
 
 function frames(detector, pose, inicio, cantidad, paso) {
     var gesto = null;

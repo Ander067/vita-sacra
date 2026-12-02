@@ -499,39 +499,25 @@ if (campoGetLogin('registro') === '1') {
         <details class="panel-apoyo-accesible">
             <summary>Opciones de apoyo accesible</summary>
             <div class="controles-apoyo-accesible" role="group" aria-label="Opciones de lectura, dictado y seguimiento">
-                <p>
-                    Estas ayudas son opcionales. La cámara y el micrófono solo
-                    solicitan permiso cuando activas su control; puedes
-                    apagarlos en cualquier momento.
+                <p class="resumen-apoyo-accesible">
+                    Ayudas opcionales. Activa cada control cuando lo necesites.
                 </p>
                 <button
                     type="button"
                     data-accesibilidad="lectura"
                     role="switch"
                     aria-checked="false"
-                    aria-describedby="ayuda-lectura"
                 >
                     Lectura en voz alta
                 </button>
-                <p id="ayuda-lectura">
-                    Lee en voz alta el texto de la página. No activa el micrófono.
-                </p>
                 <button
                     type="button"
                     data-accesibilidad="dictado"
                     role="switch"
                     aria-checked="false"
-                    aria-describedby="ayuda-dictado"
                 >
-                    Dictado por voz
+                    Comandos de voz
                 </button>
-                <p id="ayuda-dictado">
-                    Tras iniciar el micrófono, di “seleccionar” y luego el
-                    nombre del campo u opción. “Redactar” dicta; “borrar”
-                    elimina un elemento; “borrar todo” pide confirmación;
-                    “salir” o “no” abandona el campo y “desplazar hacia
-                    arriba/abajo” mueve la página.
-                </p>
                 <button
                     type="button"
                     data-accesibilidad="ocular"
@@ -541,14 +527,51 @@ if (campoGetLogin('registro') === '1') {
                 >
                     Seguimiento ocular
                 </button>
-                <p id="ayuda-ocular">
-                    Estima la mirada y gestos localmente; al activarlo
-                    solicita permiso y comienza la calibración. La precisión
-                    depende de la cámara, la luz y la postura.
-                </p>
                 <p class="estado-ocular" role="status" aria-live="polite">Seguimiento desactivado.</p>
+                <button
+                    type="button"
+                    class="boton-ayuda-accesibilidad"
+                    data-ayuda-accesibilidad
+                    aria-haspopup="dialog"
+                    aria-controls="ayuda-accesibilidad-login"
+                >
+                    <span aria-hidden="true">ⓘ</span>
+                    Cómo usar estas ayudas
+                </button>
             </div>
         </details>
+
+        <dialog
+            id="ayuda-accesibilidad-login"
+            class="dialogo-ayuda-accesibilidad"
+            aria-labelledby="titulo-ayuda-accesibilidad"
+        >
+            <h2 id="titulo-ayuda-accesibilidad">Ayudas de accesibilidad</h2>
+            <div class="contenido-ayuda-accesibilidad">
+                <h3>Lectura en voz alta</h3>
+                <p>Lee el texto de la página. No activa el micrófono.</p>
+                <h3>Comandos de voz</h3>
+                <p>
+                    Activa el control y luego inicia el micrófono. Di
+                    “seleccionar” y el nombre del campo; “redactar” dicta,
+                    “borrar” elimina un carácter y “borrar todo” pide
+                    confirmación. “Salir” o “no” termina el dictado.
+                </p>
+                <h3>Seguimiento ocular</h3>
+                <p>
+                    Al activarlo, solicita permiso para la cámara y calibra la
+                    mirada. Dos parpadeos seleccionan, asentir confirma y
+                    negar cancela. Es una estimación aproximada que depende de
+                    la luz, la cámara y la postura; el procesamiento es local.
+                </p>
+                <p>Micrófono y cámara permanecen apagados hasta que los inicies.</p>
+            </div>
+            <div class="acciones-ayuda-accesibilidad">
+                <button type="button" data-cerrar-ayuda-accesibilidad>
+                    Cerrar
+                </button>
+            </div>
+        </dialog>
 
         <?php if ($mensaje !== ''): ?>
             <div

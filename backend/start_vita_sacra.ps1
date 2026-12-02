@@ -5,6 +5,9 @@ $appRoot = Join-Path (Split-Path -Parent $backendRoot) 'vita_sacra_app'
 $apiConfigPath = Join-Path $appRoot 'lib\config\api_config.dart'
 $flutterLauncherPath = Join-Path $appRoot 'iniciar_flutter.ps1'
 $serverProcess = $null
+$tailscaleServeCreatedByScript = $false
+$tailscaleServeCliPath = $null
+$tailscaleServeDnsName = $null
 
 function Get-ActiveLanAddress {
     $adaptadores = Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
@@ -67,6 +70,331 @@ function Get-UrlConfiguredInFile {
     return $null
 }
 
+function Get-TailscaleServeConfigState {
+    param(
+        [AllowNull()]
+        [object]$Config,
+        [string]$DnsName
+    )
+
+    if ([string]::IsNullOrWhiteSpace($DnsName)) {
+        return 'Unavailable'
+    }
+    if ($null -eq $Config) {
+        return 'Empty'
+    }
+
+    $knownFields = @('TCP', 'Web', 'Services', 'AllowFunnel', 'Foreground')
+    $unknownFields = @(
+        $Config.PSObject.Properties |
+            Where-Object { $_.Name -notin $knownFields }
+    )
+    if ($unknownFields.Count -gt 0) {
+        return 'Conflict'
+    }
+
+    $tcpEntries = if ($null -ne $Config.TCP) {
+        @($Config.TCP.PSObject.Properties)
+    } else {
+        @()
+    }
+    $webEntries = if ($null -ne $Config.Web) {
+        @($Config.Web.PSObject.Properties)
+    } else {
+        @()
+    }
+    $serviceEntries = if ($null -ne $Config.Services) {
+        @($Config.Services.PSObject.Properties)
+    } else {
+        @()
+    }
+    $funnelEntries = if ($null -ne $Config.AllowFunnel) {
+        @($Config.AllowFunnel.PSObject.Properties)
+    } else {
+        @()
+    }
+    $foregroundEntries = if ($null -ne $Config.Foreground) {
+        @($Config.Foreground.PSObject.Properties)
+    } else {
+        @()
+    }
+
+    if ($tcpEntries.Count -eq 0 -and
+        $webEntries.Count -eq 0 -and
+        $serviceEntries.Count -eq 0 -and
+        $funnelEntries.Count -eq 0 -and
+        $foregroundEntries.Count -eq 0) {
+        return 'Empty'
+    }
+
+    if ($tcpEntries.Count -ne 1 -or
+        $webEntries.Count -ne 1 -or
+        $serviceEntries.Count -ne 0 -or
+        $funnelEntries.Count -ne 0 -or
+        $foregroundEntries.Count -ne 0) {
+        return 'Conflict'
+    }
+
+    if ($tcpEntries[0].Name -ne '443') {
+        return 'Conflict'
+    }
+    $tcpHandlerProperties = @($tcpEntries[0].Value.PSObject.Properties)
+    if ($tcpHandlerProperties.Count -ne 1 -or
+        $tcpHandlerProperties[0].Name -ne 'HTTPS' -or
+        $tcpHandlerProperties[0].Value -ne $true) {
+        return 'Conflict'
+    }
+
+    $expectedHostPort = "$($DnsName.TrimEnd([char[]]@('.'))):443"
+    if ($webEntries[0].Name -ine $expectedHostPort) {
+        return 'Conflict'
+    }
+    $handlers = $webEntries[0].Value.Handlers
+    if ($null -eq $handlers) {
+        return 'Conflict'
+    }
+    $handlerEntries = @($handlers.PSObject.Properties)
+    if ($handlerEntries.Count -ne 1 -or $handlerEntries[0].Name -ne '/') {
+        return 'Conflict'
+    }
+
+    $handlerProperties = @($handlerEntries[0].Value.PSObject.Properties)
+    if ($handlerProperties.Count -ne 1 -or $handlerProperties[0].Name -ne 'Proxy') {
+        return 'Conflict'
+    }
+    $proxyUri = $null
+    $proxyIsValid = [Uri]::TryCreate(
+        [string]$handlerProperties[0].Value,
+        [UriKind]::Absolute,
+        [ref]$proxyUri
+    )
+    if (-not $proxyIsValid -or
+        $proxyUri.Scheme -ne 'http' -or
+        $proxyUri.Host -ne '127.0.0.1' -or
+        $proxyUri.Port -ne 8000 -or
+        $proxyUri.AbsolutePath -notin @('', '/') -or
+        $proxyUri.Query -or
+        $proxyUri.Fragment) {
+        return 'Conflict'
+    }
+
+    return 'Ready'
+}
+
+function Get-TailscaleExecutable {
+    $tailscaleCommand = Get-Command tailscale.exe -ErrorAction SilentlyContinue
+    if (-not $tailscaleCommand -or $tailscaleCommand.CommandType -ne 'Application') {
+        $tailscaleCommand = Get-Command tailscale -ErrorAction SilentlyContinue
+    }
+    if ($tailscaleCommand -and
+        $tailscaleCommand.CommandType -eq 'Application' -and
+        $tailscaleCommand.Source) {
+        return $tailscaleCommand.Source
+    }
+
+    $tailscaleExe = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+    if (Test-Path -LiteralPath $tailscaleExe -PathType Leaf) {
+        return $tailscaleExe
+    }
+
+    return $null
+}
+
+function Invoke-TailscaleCommand {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Executable,
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = & $Executable @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+        return [PSCustomObject]@{
+            ExitCode = $exitCode
+            Output = @($output | ForEach-Object { [string]$_ })
+        }
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+}
+
+function Read-TailscaleJson {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Executable,
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    $commandResult = Invoke-TailscaleCommand -Executable $Executable -Arguments $Arguments
+    if ($commandResult.ExitCode -ne 0) {
+        throw (($commandResult.Output -join [Environment]::NewLine).Trim())
+    }
+
+    $json = ($commandResult.Output -join [Environment]::NewLine).Trim()
+    if ([string]::IsNullOrWhiteSpace($json)) {
+        throw 'El comando no devolvió JSON.'
+    }
+
+    return ConvertFrom-Json -InputObject $json -ErrorAction Stop
+}
+
+function Test-TailscaleForegroundServeCommand {
+    param([string]$CommandLine)
+
+    return -not [string]::IsNullOrWhiteSpace($CommandLine) -and
+        $CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' -and
+        $CommandLine -notmatch '(?i)(?:^|\s)--bg(?:=true)?(?:\s|$)' -and
+        $CommandLine -notmatch '(?i)(?:^|\s)serve\s+(?:status|get-config)(?:\s|$)'
+}
+
+function Get-TailscaleForegroundServeProcesses {
+    $tailscaleProcesses = @(
+        Get-CimInstance `
+            -ClassName Win32_Process `
+            -Filter "Name = 'tailscale.exe'" `
+            -ErrorAction Stop
+    )
+    $uninspectableProcesses = @(
+        $tailscaleProcesses |
+            Where-Object { [string]::IsNullOrWhiteSpace($_.CommandLine) }
+    )
+    if ($uninspectableProcesses.Count -gt 0) {
+        throw 'No se pudo leer la línea de comandos de un proceso tailscale.exe.'
+    }
+
+    return @(
+        $tailscaleProcesses |
+            Where-Object { Test-TailscaleForegroundServeCommand -CommandLine $_.CommandLine }
+    )
+}
+
+function Initialize-TailscaleServe {
+    $tailscaleExe = Get-TailscaleExecutable
+    if (-not $tailscaleExe) {
+        Write-Warning 'Tailscale CLI no encontrado. La API seguirá disponible por LAN; instala y conecta Tailscale manualmente, luego vuelve a iniciar este script.'
+        return
+    }
+
+    try {
+        $tailscaleStatus = Read-TailscaleJson -Executable $tailscaleExe -Arguments @('status', '--json')
+    } catch {
+        Write-Warning "No se pudo comprobar el estado de Tailscale. La API seguirá disponible por LAN. Revisa la instalación y ejecuta 'tailscale status' manualmente. Detalle: $($_.Exception.Message)"
+        return
+    }
+
+    if ($tailscaleStatus.BackendState -ne 'Running') {
+        $estado = if ($tailscaleStatus.BackendState) { $tailscaleStatus.BackendState } else { 'desconocido' }
+        Write-Warning "Tailscale no está conectada (estado: $estado). La API seguirá disponible por LAN; conecta Tailscale en Windows y vuelve a iniciar este script."
+        return
+    }
+
+    try {
+        $foregroundServeProcesses = @(Get-TailscaleForegroundServeProcesses)
+    } catch {
+        Write-Warning "No se pudo comprobar si hay una sesión Serve foreground. No se modificó Serve; revisa 'tailscale serve status' y las terminales abiertas de Tailscale. Detalle: $($_.Exception.Message)"
+        return
+    }
+    if ($foregroundServeProcesses.Count -gt 0) {
+        Write-Warning 'Hay un proceso Tailscale Serve foreground activo, que `tailscale serve status --json` puede no mostrar. No se modificó Serve; detén o inspecciona esa sesión manualmente antes de volver a iniciar.'
+        return
+    }
+
+    $dnsName = [string]$tailscaleStatus.Self.DNSName
+    if ([string]::IsNullOrWhiteSpace($dnsName)) {
+        Write-Warning 'Tailscale está conectada, pero no se obtuvo un nombre MagicDNS. Revisa MagicDNS en la tailnet; no se modificó Serve.'
+        return
+    }
+    $dnsName = $dnsName.TrimEnd([char[]]@('.'))
+
+    try {
+        $serveConfig = Read-TailscaleJson -Executable $tailscaleExe -Arguments @('serve', 'status', '--json')
+    } catch {
+        Write-Warning "No se pudo inspeccionar la configuración de Tailscale Serve. No se modificó Serve. Revisa 'tailscale serve status' o actualiza Tailscale. Detalle: $($_.Exception.Message)"
+        return
+    }
+
+    $configState = Get-TailscaleServeConfigState -Config $serveConfig -DnsName $dnsName
+    if ($configState -eq 'Conflict') {
+        Write-Warning "Tailscale Serve ya tiene una configuración distinta. No se modificó. Revisa 'tailscale serve status'; conserva o resuelve manualmente las rutas existentes antes de volver a iniciar."
+        return
+    }
+    if ($configState -eq 'Unavailable') {
+        Write-Warning 'No se pudo verificar el nombre MagicDNS. Tailscale Serve no se modificó.'
+        return
+    }
+
+    if ($configState -eq 'Empty') {
+        Write-Host 'Configurando Tailscale Serve privado hacia http://127.0.0.1:8000 ...'
+        $serveResult = Invoke-TailscaleCommand -Executable $tailscaleExe -Arguments @('serve', '--bg', '8000')
+        if ($serveResult.Output.Count -gt 0) {
+            $serveResult.Output | ForEach-Object { Write-Host $_ }
+        }
+        if ($serveResult.ExitCode -ne 0) {
+            Write-Warning "No se pudo configurar Tailscale Serve (código $($serveResult.ExitCode)). La API local/LAN sigue activa. Revisa HTTPS/MagicDNS y 'tailscale serve status'; no uses Funnel ni abras el puerto 8000."
+            return
+        }
+        $script:tailscaleServeCliPath = $tailscaleExe
+        $script:tailscaleServeDnsName = $dnsName
+        $script:tailscaleServeCreatedByScript = $true
+
+        try {
+            $serveConfig = Read-TailscaleJson -Executable $tailscaleExe -Arguments @('serve', 'status', '--json')
+        } catch {
+            Write-Warning "Serve informó que terminó, pero no se pudo verificar su configuración. Revisa 'tailscale serve status'. Detalle: $($_.Exception.Message)"
+            return
+        }
+
+        $configState = Get-TailscaleServeConfigState -Config $serveConfig -DnsName $dnsName
+        if ($configState -ne 'Ready') {
+            Write-Warning "La configuración de Serve posterior al inicio no coincide con la ruta esperada. No se realizarán más cambios; revisa 'tailscale serve status'."
+            return
+        }
+    }
+
+    $urlMagicDns = "https://$dnsName"
+    Write-Host "API remota privada por Tailscale: $urlMagicDns"
+    Write-Host "  Verificación: $urlMagicDns/  |  Docs: $urlMagicDns/docs"
+    Write-Host "  URL de API para Flutter Run: $urlMagicDns"
+}
+
+function Stop-TailscaleServeCreatedByScript {
+    if (-not $script:tailscaleServeCreatedByScript) {
+        return
+    }
+
+    try {
+        $serveConfig = Read-TailscaleJson `
+            -Executable $script:tailscaleServeCliPath `
+            -Arguments @('serve', 'status', '--json')
+    } catch {
+        Write-Warning "No se pudo verificar Serve al detener el backend. No se modificó; si sigue activo, revisa 'tailscale serve status'. Detalle: $($_.Exception.Message)"
+        return
+    }
+
+    $configState = Get-TailscaleServeConfigState `
+        -Config $serveConfig `
+        -DnsName $script:tailscaleServeDnsName
+    if ($configState -ne 'Ready') {
+        Write-Warning 'La configuración de Serve cambió durante esta ejecución y se dejó intacta.'
+        return
+    }
+
+    $serveResult = Invoke-TailscaleCommand `
+        -Executable $script:tailscaleServeCliPath `
+        -Arguments @('serve', '--bg', '--https=443', '8000', 'off')
+    if ($serveResult.ExitCode -ne 0) {
+        Write-Warning "No se pudo retirar la ruta de Serve configurada por este script. Revisa 'tailscale serve status' y retírala solo si sigue siendo la ruta de Vita Sacra. $($serveResult.Output -join [Environment]::NewLine)"
+        return
+    }
+
+    Write-Host 'Se retiró la ruta de Tailscale Serve creada por este script.'
+}
+
 Write-Host ''
 Write-Host 'Vita Sacra - iniciar backend'
 Write-Host 'Directorio de trabajo: backend'
@@ -99,13 +427,13 @@ if ($urlIniciarFlutter) {
 if ($adaptadorLan -and $urlPorDefecto) {
     $urlCompilada = [Uri]$urlPorDefecto
     if ($urlCompilada.Host -ne $adaptadorLan.IPv4) {
-        Write-Warning "API_BASE_URL por defecto ($urlPorDefecto) no coincide con la IP LAN actual ($($adaptadorLan.IPv4)). Una APK instalada puede conservar una dirección anterior. Para compilar con esta IP usa --dart-define=API_BASE_URL=http://$($adaptadorLan.IPv4):8000. No se modifica la app ni la APK y no se configura ADB Reverse."
+        Write-Host "API_BASE_URL por defecto ($urlPorDefecto) no coincide con la IP LAN actual ($($adaptadorLan.IPv4)); iniciar_flutter.ps1 selecciona la conexión de desarrollo en cada ejecución."
     }
 }
 if ($adaptadorLan -and $urlIniciarFlutter) {
     $urlDesarrollo = [Uri]$urlIniciarFlutter
     if ($urlDesarrollo.IsLoopback -or $urlDesarrollo.Host -ne $adaptadorLan.IPv4) {
-        Write-Warning 'La URL del lanzador Flutter no apunta a esta IP LAN. No se cambiará iniciar_flutter.ps1; para una conexión Android por Wi-Fi usa la IP LAN como API_BASE_URL.'
+        Write-Host 'iniciar_flutter.ps1 configura la URL de desarrollo por ejecución; no depende de la IP LAN guardada en la aplicación.'
     }
 }
 
@@ -215,9 +543,11 @@ try {
         Write-Warning 'La API está activa, pero /verificar-conexion no confirmó la base de datos. Revisa MariaDB y su configuración local.'
     }
 
+    Initialize-TailscaleServe
+
     Write-Host ''
-    Write-Host 'Firewall: permite Python o TCP 8000 solo en el perfil Privado; este script no crea reglas.'
-    Write-Host 'Android por Wi-Fi: reserva la IP del equipo en DHCP y compila el APK con API_BASE_URL=http://<IPv4-LAN>:8000.'
+    Write-Host 'Firewall: este script no crea reglas. Para LAN, revisa solo reglas existentes del perfil Privado; no habilites el perfil Público.'
+    Write-Host 'Android: inicia la app de desarrollo con vita_sacra_app\iniciar_flutter.ps1; no es necesario compilar una APK para cambiar de red.'
     Write-Host 'Monitoreando la IP LAN; un cambio se informa sin reiniciar Uvicorn. Ctrl+C detiene este servidor.'
     Write-Host ''
 
@@ -242,6 +572,7 @@ try {
         }
     }
 } finally {
+    Stop-TailscaleServeCreatedByScript
     if ($serverProcess) {
         $serverProcess.Refresh()
         if (-not $serverProcess.HasExited) {

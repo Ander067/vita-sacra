@@ -7,6 +7,25 @@ function poseValida(pose) {
     return pose && Number.isFinite(pose.yaw) && Number.isFinite(pose.pitch);
 }
 
+export async function crearDetectorConFallback(vision, files, opciones) {
+    var baseOptions = opciones && opciones.baseOptions
+        ? opciones.baseOptions
+        : {};
+    try {
+        return await vision.FaceLandmarker.createFromOptions(files, Object.assign(
+            {},
+            opciones,
+            { baseOptions: Object.assign({}, baseOptions, { delegate: 'GPU' }) }
+        ));
+    } catch (errorGpu) {
+        return await vision.FaceLandmarker.createFromOptions(files, Object.assign(
+            {},
+            opciones,
+            { baseOptions: Object.assign({}, baseOptions, { delegate: 'CPU' }) }
+        ));
+    }
+}
+
 export function detectarCierreOcular(ojoIzquierdo, ojoDerecho, cerradoAnteriormente) {
     if (!Number.isFinite(ojoIzquierdo) || !Number.isFinite(ojoDerecho)) return false;
     var umbral = cerradoAnteriormente ? 0.32 : 0.56;

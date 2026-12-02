@@ -1,30 +1,130 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:mediapipe_face_mesh/mediapipe_face_mesh.dart';
 
 enum GestoSeguimiento { dobleParpadeo, asentimiento, negacion }
 
 enum DireccionObjetivo { izquierda, derecha, arriba, abajo }
 
-Offset? mapearCentroRostroACoordenadaUsuario(
-  double? x,
-  double? y, {
-  required bool reflejarHorizontalmente,
-}) {
-  if (x == null || y == null || !x.isFinite || !y.isFinite) return null;
-  final normalizedX = reflejarHorizontalmente ? 1 - x : x;
-  return Offset(
-    normalizedX.clamp(0.02, 0.98).toDouble(),
-    y.clamp(0.02, 0.98).toDouble(),
+Offset? extraerVectorMirada(List<FaceMeshLandmark> landmarks) {
+  if (landmarks.length < 478) return null;
+  const ojos = [
+    (
+      contornoExterno: 33,
+      contornoInterno: 133,
+      superior: 159,
+      inferior: 145,
+      iris: 468,
+    ),
+    (
+      contornoExterno: 263,
+      contornoInterno: 362,
+      superior: 386,
+      inferior: 374,
+      iris: 473,
+    ),
+  ];
+  var desplazamientoX = 0.0;
+  var desplazamientoY = 0.0;
+  for (final ojo in ojos) {
+    final externo = landmarks[ojo.contornoExterno];
+    final interno = landmarks[ojo.contornoInterno];
+    final superior = landmarks[ojo.superior];
+    final inferior = landmarks[ojo.inferior];
+    final iris = landmarks[ojo.iris];
+    final ancho = (interno.x - externo.x).abs();
+    final alto = (inferior.y - superior.y).abs();
+    if (ancho < 0.001 || alto / ancho <= 0.12) return null;
+    desplazamientoX += (iris.x - (externo.x + interno.x) / 2) / ancho;
+    desplazamientoY += (iris.y - (superior.y + inferior.y) / 2) / alto;
+  }
+  final mirada = Offset(
+    desplazamientoX / ojos.length,
+    desplazamientoY / ojos.length,
   );
+  if (!mirada.dx.isFinite || !mirada.dy.isFinite) return null;
+  return mirada;
 }
 
-Offset suavizarObjetivoFacial(Offset? anterior, Offset siguiente) {
+Offset? extraerAperturaOcular(List<FaceMeshLandmark> landmarks) {
+  if (landmarks.length < 478) return null;
+  final izquierdo = _aperturaOjo(
+    landmarks,
+    contornoExterno: 33,
+    contornoInterno: 133,
+    superiorA: 159,
+    inferiorA: 145,
+    superiorB: 158,
+    inferiorB: 153,
+  );
+  final derecho = _aperturaOjo(
+    landmarks,
+    contornoExterno: 263,
+    contornoInterno: 362,
+    superiorA: 386,
+    inferiorA: 374,
+    superiorB: 385,
+    inferiorB: 380,
+  );
+  if (izquierdo == null || derecho == null) return null;
+  return Offset(izquierdo, derecho);
+}
+
+double? _aperturaOjo(
+  List<FaceMeshLandmark> landmarks, {
+  required int contornoExterno,
+  required int contornoInterno,
+  required int superiorA,
+  required int inferiorA,
+  required int superiorB,
+  required int inferiorB,
+}) {
+  final ancho =
+      (Offset(landmarks[contornoExterno].x, landmarks[contornoExterno].y) -
+              Offset(
+                landmarks[contornoInterno].x,
+                landmarks[contornoInterno].y,
+              ))
+          .distance;
+  if (ancho < 0.001) return null;
+  final distanciaVerticalA =
+      (Offset(landmarks[superiorA].x, landmarks[superiorA].y) -
+              Offset(landmarks[inferiorA].x, landmarks[inferiorA].y))
+          .distance;
+  final distanciaVerticalB =
+      (Offset(landmarks[superiorB].x, landmarks[superiorB].y) -
+              Offset(landmarks[inferiorB].x, landmarks[inferiorB].y))
+          .distance;
+  final relacion = (distanciaVerticalA + distanciaVerticalB) / (2 * ancho);
+  if (!relacion.isFinite) return null;
+  return ((relacion - 0.08) / 0.12).clamp(0.0, 1.0).toDouble();
+}
+
+Offset? mapearVectorMiradaACoordenadaUsuario(
+  Offset? mirada,
+  Offset? miradaNeutra, {
+  double sensibilidad = 1.5,
+}) {
+  if (mirada == null ||
+      miradaNeutra == null ||
+      !mirada.dx.isFinite ||
+      !mirada.dy.isFinite ||
+      !miradaNeutra.dx.isFinite ||
+      !miradaNeutra.dy.isFinite ||
+      !sensibilidad.isFinite ||
+      sensibilidad <= 0) {
+    return null;
+  }
+  final x = 0.5 + (mirada.dx - miradaNeutra.dx) * sensibilidad;
+  final y = 0.5 + (mirada.dy - miradaNeutra.dy) * sensibilidad;
+  return Offset(x.clamp(0.02, 0.98).toDouble(), y.clamp(0.02, 0.98).toDouble());
+}
+
+Offset suavizarPosicionMirada(Offset? anterior, Offset siguiente) {
   if (anterior == null) return siguiente;
   final distancia = (siguiente - anterior).distance;
   final alpha = distancia > 0.15
@@ -41,14 +141,18 @@ Offset suavizarObjetivoFacial(Offset? anterior, Offset siguiente) {
 class ReconocedorGestosSeguimiento {
   static const int _muestrasCalibracion = 12;
   static const int _muestrasNeutrasRearme = 4;
+  static const double _variacionMaximaMirada = 0.12;
   static const double _umbralNod = 14;
   static const double _umbralShake = 17;
   static const double _umbralNeutro = 7;
 
   final List<double> _calibracionPitch = [];
   final List<double> _calibracionYaw = [];
+  final List<double> _calibracionMiradaX = [];
+  final List<double> _calibracionMiradaY = [];
   double? _pitchBase;
   double? _yawBase;
+  Offset? _miradaNeutra;
   DateTime? _ojoCerradoDesde;
   DateTime? _primerParpadeo;
   DateTime? _inicioNod;
@@ -66,15 +170,20 @@ class ReconocedorGestosSeguimiento {
   bool _ojosCerrados = false;
   DateTime? _ultimoGesto;
 
-  bool get calibrado => _pitchBase != null && _yawBase != null;
+  bool get calibrado =>
+      _pitchBase != null && _yawBase != null && _miradaNeutra != null;
   DireccionObjetivo? get objetivoEmitido => _objetivoEmitido;
   int get muestrasCalibracion => _calibracionPitch.length;
+  Offset? get miradaNeutra => _miradaNeutra;
 
   void reiniciar() {
     _calibracionPitch.clear();
     _calibracionYaw.clear();
+    _calibracionMiradaX.clear();
+    _calibracionMiradaY.clear();
     _pitchBase = null;
     _yawBase = null;
+    _miradaNeutra = null;
     _ojoCerradoDesde = null;
     _primerParpadeo = null;
     _inicioNod = null;
@@ -117,19 +226,35 @@ class ReconocedorGestosSeguimiento {
     required double? yaw,
     required double? ojoIzquierdoAbierto,
     required double? ojoDerechoAbierto,
-    required double? centroRostroX,
-    required double? centroRostroY,
+    required double? miradaX,
+    required double? miradaY,
   }) {
     if (pitch == null || yaw == null) {
       if (!calibrado) {
         _calibracionPitch.clear();
         _calibracionYaw.clear();
+        _calibracionMiradaX.clear();
+        _calibracionMiradaY.clear();
       }
       limpiarSecuencia();
       return const [];
     }
     if (!calibrado) {
-      _calibrar(pitch, yaw, ojoIzquierdoAbierto, ojoDerechoAbierto);
+      if (miradaX == null || miradaY == null) {
+        _calibracionPitch.clear();
+        _calibracionYaw.clear();
+        _calibracionMiradaX.clear();
+        _calibracionMiradaY.clear();
+        return const [];
+      }
+      _calibrar(
+        pitch,
+        yaw,
+        miradaX,
+        miradaY,
+        ojoIzquierdoAbierto,
+        ojoDerechoAbierto,
+      );
       return const [];
     }
 
@@ -154,7 +279,17 @@ class ReconocedorGestosSeguimiento {
 
     final neutral =
         deltaPitch.abs() < _umbralNeutro && deltaYaw.abs() < _umbralNeutro;
-    _actualizarObjetivo(_estimarObjetivo(centroRostroX, centroRostroY));
+    final puntoMirada = miradaX == null || miradaY == null
+        ? null
+        : mapearVectorMiradaACoordenadaUsuario(
+            Offset(miradaX, miradaY),
+            _miradaNeutra,
+          );
+    _actualizarObjetivo(
+      puntoMirada == null
+          ? null
+          : _estimarObjetivo(puntoMirada.dx, puntoMirada.dy),
+    );
     if (neutral) {
       _muestrasNeutras++;
       _muestrasNod = 0;
@@ -221,28 +356,48 @@ class ReconocedorGestosSeguimiento {
   void _calibrar(
     double pitch,
     double yaw,
+    double miradaX,
+    double miradaY,
     double? ojoIzquierdo,
     double? ojoDerecho,
   ) {
-    if ((ojoIzquierdo ?? 1) < 0.65 || (ojoDerecho ?? 1) < 0.65) {
+    if (ojoIzquierdo == null ||
+        ojoDerecho == null ||
+        ojoIzquierdo < 0.65 ||
+        ojoDerecho < 0.65) {
       _calibracionPitch.clear();
       _calibracionYaw.clear();
+      _calibracionMiradaX.clear();
+      _calibracionMiradaY.clear();
       return;
     }
     _calibracionPitch.add(pitch);
     _calibracionYaw.add(yaw);
+    _calibracionMiradaX.add(miradaX);
+    _calibracionMiradaY.add(miradaY);
     if (_calibracionPitch.length > _muestrasCalibracion) {
       _calibracionPitch.removeAt(0);
       _calibracionYaw.removeAt(0);
+      _calibracionMiradaX.removeAt(0);
+      _calibracionMiradaY.removeAt(0);
     }
     if (_calibracionPitch.length != _muestrasCalibracion) return;
-    if (_rango(_calibracionPitch) > 5 || _rango(_calibracionYaw) > 5) {
+    if (_rango(_calibracionPitch) > 5 ||
+        _rango(_calibracionYaw) > 5 ||
+        _rango(_calibracionMiradaX) > _variacionMaximaMirada ||
+        _rango(_calibracionMiradaY) > _variacionMaximaMirada) {
       _calibracionPitch.removeAt(0);
       _calibracionYaw.removeAt(0);
+      _calibracionMiradaX.removeAt(0);
+      _calibracionMiradaY.removeAt(0);
       return;
     }
     _pitchBase = _promedio(_calibracionPitch);
     _yawBase = _promedio(_calibracionYaw);
+    _miradaNeutra = Offset(
+      _mediana(_calibracionMiradaX),
+      _mediana(_calibracionMiradaY),
+    );
     _armado = false;
   }
 
@@ -296,6 +451,13 @@ class ReconocedorGestosSeguimiento {
   double _promedio(List<double> valores) =>
       valores.reduce((a, b) => a + b) / valores.length;
 
+  double _mediana(List<double> valores) {
+    final ordenados = List<double>.of(valores)..sort();
+    final medio = ordenados.length ~/ 2;
+    if (ordenados.length.isOdd) return ordenados[medio];
+    return (ordenados[medio - 1] + ordenados[medio]) / 2;
+  }
+
   double _rango(List<double> valores) =>
       valores.reduce(math.max) - valores.reduce(math.min);
 }
@@ -317,7 +479,7 @@ class SeguimientoOcularService {
       ReconocedorGestosSeguimiento();
 
   CameraController? _camera;
-  FaceDetector? _detector;
+  FaceMeshIsolatePipeline? _pipeline;
   bool _procesando = false;
   bool _cerrando = false;
   bool _pausado = false;
@@ -372,13 +534,15 @@ class SeguimientoOcularService {
         if (identical(_camera, controller)) _camera = null;
         return false;
       }
-      _detector = FaceDetector(
-        options: FaceDetectorOptions(
-          enableClassification: true,
-          enableTracking: false,
-          performanceMode: FaceDetectorMode.fast,
-        ),
+      _pipeline = await FaceMeshIsolatePipeline.spawn(
+        _crearPipelineMediaPipe,
+        FaceMeshModel.v2,
+        debugName: 'VitaSacraFaceMesh',
       );
+      if (version != _versionActivacion) {
+        await _liberarRecursos();
+        return false;
+      }
       reconocedor.reiniciar();
       progresoCalibracion.value = 0;
       parpadeoDuranteCalibracion.value = false;
@@ -390,8 +554,8 @@ class SeguimientoOcularService {
       }
       _pausado = false;
       estado.value =
-          'Calibrando: centra el rostro, mira al frente con ojos abiertos y '
-          'mantén la cabeza quieta. No se activará ninguna acción.';
+          'Calibrando mirada: mira al centro de la pantalla con ojos abiertos '
+          'y mantén la cabeza quieta. No se activará ninguna acción.';
       return true;
     } catch (_) {
       if (version != _versionActivacion) return false;
@@ -425,10 +589,13 @@ class SeguimientoOcularService {
     try {
       if (!camera.value.isStreamingImages) {
         reconocedor.reiniciar();
+        await _pipeline?.resetTracking();
         await camera.startImageStream(_procesarImagen);
       }
       _pausado = false;
-      estado.value = 'Calibrando de nuevo: mira al frente con ojos abiertos y cabeza quieta.';
+      estado.value =
+          'Calibrando de nuevo: mira al centro de la pantalla con ojos abiertos '
+          'y mantén la cabeza quieta.';
       return true;
     } catch (_) {
       await detener();
@@ -452,40 +619,20 @@ class SeguimientoOcularService {
   }
 
   Future<void> _procesarImagen(CameraImage image) async {
-    final detector = _detector;
-    if (_procesando || _cerrando || detector == null || _pausado) return;
+    final pipeline = _pipeline;
+    if (_procesando || _cerrando || pipeline == null || _pausado) return;
     _procesando = true;
     try {
-      final Uint8List bytes;
-      if (image.planes.length == 1) {
-        bytes = image.planes.first.bytes;
-      } else {
-        final buffer = BytesBuilder(copy: false);
-        for (final plane in image.planes) {
-          buffer.add(plane.bytes);
-        }
-        bytes = buffer.takeBytes();
-      }
-      final format = defaultTargetPlatform == TargetPlatform.android
-          ? InputImageFormat.nv21
-          : InputImageFormat.bgra8888;
-      final rotation =
-          InputImageRotationValue.fromRawValue(
-            _camera?.description.sensorOrientation ?? 0,
-          ) ??
-          InputImageRotation.rotation0deg;
-      final input = InputImage.fromBytes(
-        bytes: bytes,
-        metadata: InputImageMetadata(
-          size: Size(image.width.toDouble(), image.height.toDouble()),
-          rotation: rotation,
-          format: format,
-          bytesPerRow: image.planes.first.bytesPerRow,
-        ),
+      final frame = _crearFrameMediaPipe(image);
+      final rotacion = _camera?.description.sensorOrientation ?? 0;
+      final inference = await pipeline.process(
+        frame,
+        rotationDegrees: rotacion,
+        mirrorHorizontal: true,
       );
-      final faces = await detector.processImage(input);
       if (_cerrando) return;
-      if (faces.isEmpty) {
+      final mesh = inference.meshResult;
+      if (mesh == null || !mesh.hasIris) {
         reconocedor.limpiarSecuencia();
         if (!reconocedor.calibrado) {
           reconocedor.reiniciar();
@@ -494,31 +641,32 @@ class SeguimientoOcularService {
         _ultimoObjetivoEmitido = null;
         posicionObjetivo.value = null;
         estado.value = reconocedor.calibrado
-            ? 'No se detecta el rostro. Centra la cara y mejora la iluminación.'
-            : 'Buscando rostro para calibrar. Centra la cara y mejora la iluminación.';
+            ? 'No se detectan los ojos. Mira a la cámara y mejora la iluminación.'
+            : 'Buscando ojos para calibrar. Mira a la cámara y mejora la iluminación.';
         return;
       }
-      final face = faces.first;
-      final pitch = face.headEulerAngleX;
-      final yaw = face.headEulerAngleY;
-      final x = face.boundingBox.center.dx / image.width;
-      final y = face.boundingBox.center.dy / image.height;
-      final puntoDetectado = mapearCentroRostroACoordenadaUsuario(
-        x,
-        y,
-        reflejarHorizontalmente:
-            _camera?.description.lensDirection == CameraLensDirection.front,
+      final landmarks = mesh.landmarks;
+      final mirada = extraerVectorMirada(landmarks);
+      final aperturaOcular = extraerAperturaOcular(landmarks);
+      final pose = mesh.estimateGeometry().headPose;
+      final puntoMirada = mapearVectorMiradaACoordenadaUsuario(
+        mirada,
+        reconocedor.miradaNeutra,
       );
-      final nuevoObjetivo = puntoDetectado;
-      if (nuevoObjetivo == null) return;
-      posicionObjetivo.value = suavizarObjetivoFacial(
-        posicionObjetivo.value,
-        nuevoObjetivo,
-      );
+      if (puntoMirada != null) {
+        posicionObjetivo.value = suavizarPosicionMirada(
+          posicionObjetivo.value,
+          puntoMirada,
+        );
+      } else {
+        posicionObjetivo.value = reconocedor.calibrado
+            ? null
+            : const Offset(0.5, 0.5);
+      }
       final ojosCerradosDuranteCalibracion =
           !reconocedor.calibrado &&
-          (face.leftEyeOpenProbability ?? 1) < 0.25 &&
-          (face.rightEyeOpenProbability ?? 1) < 0.25;
+          (aperturaOcular?.dx ?? 1) < 0.25 &&
+          (aperturaOcular?.dy ?? 1) < 0.25;
       if (ojosCerradosDuranteCalibracion && !_ojosCerradosDuranteCalibracion) {
         _temporizadorIndicadorParpadeo?.cancel();
         parpadeoDuranteCalibracion.value = true;
@@ -534,31 +682,31 @@ class SeguimientoOcularService {
       final antesCalibrado = reconocedor.calibrado;
       final gestures = reconocedor.agregarMuestra(
         ahora: DateTime.now(),
-        pitch: pitch,
-        yaw: yaw,
-        ojoIzquierdoAbierto: face.leftEyeOpenProbability,
-        ojoDerechoAbierto: face.rightEyeOpenProbability,
-        centroRostroX: x,
-        centroRostroY: y,
+        pitch: pose.pitchDegrees,
+        yaw: pose.yawDegrees,
+        ojoIzquierdoAbierto: aperturaOcular?.dx,
+        ojoDerechoAbierto: aperturaOcular?.dy,
+        miradaX: mirada?.dx,
+        miradaY: mirada?.dy,
       );
       progresoCalibracion.value = reconocedor.calibrado
           ? 1
           : reconocedor.muestrasCalibracion / 12;
       if (!antesCalibrado && reconocedor.calibrado) {
         estado.value =
-            'Calibración lista. El puntero estima la posición del rostro; '
-            'mueve suavemente la cabeza para cambiar el objetivo. '
+            'Calibración lista. El puntero sigue la dirección de la mirada '
+            'estimada mediante los iris; mueve los ojos para cambiar el objetivo. '
             'Parpadea dos veces para seleccionar, asiente para confirmar y '
             'niega para cancelar.';
       } else if (!reconocedor.calibrado) {
         estado.value =
             'Calibrando (${reconocedor.muestrasCalibracion} de 12): centra '
-            'el rostro, mira al frente con ojos abiertos y mantén la cabeza '
-            'quieta. El punto indica la posición facial estimada; no se '
+            'la mirada en el centro de la pantalla con ojos abiertos y mantén '
+            'la cabeza quieta. El punto indica la posición de calibración; no se '
             'activará ninguna acción.';
       } else {
         estado.value =
-            'Seguimiento facial aproximado activo. Doble parpadeo: seleccionar; '
+            'Seguimiento de mirada activo. Doble parpadeo: seleccionar; '
             'asentir: confirmar; negar: cancelar.';
       }
       final objetivo = reconocedor.objetivoEmitido;
@@ -621,9 +769,9 @@ class SeguimientoOcularService {
   Future<void> _liberarRecursosInternos() async {
     _cerrando = true;
     final camera = _camera;
-    final detector = _detector;
+    final pipeline = _pipeline;
     _camera = null;
-    _detector = null;
+    _pipeline = null;
     try {
       if (camera?.value.isStreamingImages == true) {
         await camera!.stopImageStream();
@@ -637,11 +785,62 @@ class SeguimientoOcularService {
       // Teardown must continue so the detector is closed as well.
     }
     try {
-      await detector?.close();
+      await pipeline?.close();
     } catch (_) {
-      // The detector can already be closed after a platform error.
+      // The pipeline can already be closed after a platform error.
     } finally {
       _cerrando = false;
     }
   }
+}
+
+Future<FaceMeshInferencePipeline> _crearPipelineMediaPipe(
+  FaceMeshModel modelo,
+) async {
+  final detector = await FaceDetectorProcessor.create();
+  final mesh = await FaceMeshProcessor.create(model: modelo, enableIris: true);
+  return FaceMeshInferencePipeline(detector: detector, mesh: mesh);
+}
+
+FaceMeshFrame _crearFrameMediaPipe(CameraImage image) {
+  final planes = image.planes;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    if (planes.length == 1) {
+      final plano = planes.first;
+      final frame = FaceMeshNv21Image.tryFromSinglePlane(
+        bytes: plano.bytes,
+        width: image.width,
+        height: image.height,
+        bytesPerRow: plano.bytesPerRow,
+      );
+      if (frame != null) return frame;
+    } else if (planes.length == 3) {
+      FaceMeshImagePlane convertir(Plane plano) => FaceMeshImagePlane(
+        bytes: plano.bytes,
+        bytesPerRow: plano.bytesPerRow,
+        bytesPerPixel: plano.bytesPerPixel,
+      );
+      final frame = FaceMeshNv21Image.tryFromYuv420Planes(
+        width: image.width,
+        height: image.height,
+        yPlane: convertir(planes[0]),
+        uPlane: convertir(planes[1]),
+        vPlane: convertir(planes[2]),
+      );
+      if (frame != null) return frame;
+    }
+  } else if (planes.length == 1) {
+    final plane = planes.first;
+    return FaceMeshImage(
+      pixels: plane.bytes,
+      width: image.width,
+      height: image.height,
+      pixelFormat: FaceMeshPixelFormat.bgra,
+      bytesPerRow: plane.bytesPerRow,
+    );
+  }
+  throw StateError(
+    'Formato de cámara no compatible con el seguimiento de iris '
+    '(${planes.length} planos, ${image.width}x${image.height}).',
+  );
 }

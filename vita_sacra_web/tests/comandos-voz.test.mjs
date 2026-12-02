@@ -3,9 +3,28 @@ import assert from 'node:assert/strict';
 import {
     analizarComandoVoz,
     autorizarNavegacionConCambios,
+    prepararModosVoz,
     resolverCampoVoz,
     resolverSeccionVoz
 } from '../Recursos/Scripts/comandos-voz.mjs';
+
+test('preserves active command and dictation modes across automatic recognition restarts', function () {
+    assert.deepEqual(prepararModosVoz({
+        modoDictado: true,
+        modoComandos: true
+    }, false), {
+        modoDictado: true,
+        modoComandos: true
+    });
+
+    assert.deepEqual(prepararModosVoz({
+        modoDictado: true,
+        modoComandos: true
+    }, true), {
+        modoDictado: false,
+        modoComandos: false
+    });
+});
 
 test('parses navigation, field selection, dictation, stop, and cancel commands', function () {
     assert.deepEqual(analizarComandoVoz('Ir a Publicaciones'), { tipo: 'seccion', nombre: 'publicaciones' });

@@ -320,22 +320,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  google_mlkit_commons:
-    dependency: transitive
-    description:
-      name: google_mlkit_commons
-      sha256: "58b969da65027b6242afb38b944f5a0d3f6b90305b29d70b0cca3048a50b4263"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.3"
-  google_mlkit_face_detection:
-    dependency: "direct main"
-    description:
-      name: google_mlkit_face_detection
-      sha256: cd8d54f798e29dd90418b6580094be618278e50f2192fc392bd8e258478890b7
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.3"
   hooks:
     dependency: transitive
     description:
@@ -568,6 +552,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.13.0"
+  mediapipe_face_mesh:
+    dependency: "direct main"
+    description:
+      name: mediapipe_face_mesh
+      sha256: e9618d70833ba6f6a40b9e54c6006c7ffe0d1979182cbe81c560a3e0bbac3c98
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.4.0"
   meta:
     dependency: transitive
     description:

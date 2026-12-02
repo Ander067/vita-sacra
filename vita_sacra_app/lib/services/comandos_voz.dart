@@ -20,6 +20,24 @@ class ComandoVoz {
   final String? destino;
 }
 
+class GuardiaReinicioVoz {
+  bool _reinicioPendiente = false;
+
+  bool programar() {
+    if (_reinicioPendiente) return false;
+    _reinicioPendiente = true;
+    return true;
+  }
+
+  void confirmarEscucha() {
+    _reinicioPendiente = false;
+  }
+
+  void cancelar() {
+    _reinicioPendiente = false;
+  }
+}
+
 class AnalizadorComandosVoz {
   static const Map<String, String> _apartados = {
     'inicio': 'inicio',

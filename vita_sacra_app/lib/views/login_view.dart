@@ -44,12 +44,14 @@ class _LoginViewState extends State<LoginView> {
   bool _modoComandosVoz = false;
   bool _deteniendoDictado = false;
   bool _modoDictadoContenido = false;
+  final GuardiaReinicioVoz _guardiaReinicioVoz = GuardiaReinicioVoz();
   final ScrollController _desplazamientoLogin = ScrollController();
   String _estadoDictado = 'Micrófono detenido.';
   final SpeechToText _speechToText = SpeechToText();
 
   String? _mensajeErrorGeneral;
   Timer? _timerErrorGeneral;
+  Timer? _timerReanudacionDictado;
 
   final List<String> _frasesPool = [
     'Un espacio para cultivar la sabiduría y el orden.',
@@ -324,6 +326,9 @@ class _LoginViewState extends State<LoginView> {
       disponible = await _speechToText.initialize(
         onError: (error) {
           if (!mounted) return;
+          _timerReanudacionDictado?.cancel();
+          _timerReanudacionDictado = null;
+          _guardiaReinicioVoz.cancelar();
           final mensaje = error.errorMsg.toLowerCase();
           setState(() {
             _dictadoActivo = false;
@@ -336,16 +341,27 @@ class _LoginViewState extends State<LoginView> {
           });
         },
         onStatus: (status) {
-          if (!mounted || status == 'listening') return;
+          if (!mounted) return;
+          if (status == 'listening') {
+            _timerReanudacionDictado?.cancel();
+            _timerReanudacionDictado = null;
+            _guardiaReinicioVoz.confirmarEscucha();
+            return;
+          }
           if (_dictadoActivo && !_deteniendoDictado) {
             setState(
               () =>
                   _estadoDictado = 'Escucha activa; reanudando reconocimiento…',
             );
-            Future<void>.delayed(
-              const Duration(milliseconds: 250),
-              _reanudarEscuchaDictado,
-            );
+            if (_guardiaReinicioVoz.programar()) {
+              _timerReanudacionDictado = Timer(
+                const Duration(milliseconds: 250),
+                () {
+                  _timerReanudacionDictado = null;
+                  _reanudarEscuchaDictado();
+                },
+              );
+            }
             return;
           }
           setState(() {
@@ -359,6 +375,9 @@ class _LoginViewState extends State<LoginView> {
         },
       );
     } catch (_) {
+      _timerReanudacionDictado?.cancel();
+      _timerReanudacionDictado = null;
+      _guardiaReinicioVoz.cancelar();
       if (mounted) {
         setState(() {
           _dictadoActivo = false;
@@ -410,6 +429,7 @@ class _LoginViewState extends State<LoginView> {
         },
       );
     } catch (_) {
+      _guardiaReinicioVoz.cancelar();
       if (!mounted) return;
       setState(() {
         _dictadoActivo = false;
@@ -421,11 +441,17 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Future<void> _reanudarEscuchaDictado() async {
-    if (!mounted || !_dictadoActivo || _deteniendoDictado) return;
+    if (!mounted || !_dictadoActivo || _deteniendoDictado) {
+      _guardiaReinicioVoz.cancelar();
+      return;
+    }
     await _escucharDictado();
   }
 
   Future<void> _detenerDictado() async {
+    _timerReanudacionDictado?.cancel();
+    _timerReanudacionDictado = null;
+    _guardiaReinicioVoz.cancelar();
     _deteniendoDictado = true;
     var estado = 'Micrófono detenido.';
     try {
@@ -648,6 +674,18 @@ class _LoginViewState extends State<LoginView> {
     });
   }
 
+  String _estadoSeguimientoOcularBreve() {
+    final seguimiento = SeguimientoOcularService.instance;
+    if (seguimiento.pausado) return 'Seguimiento pausado.';
+    if (seguimiento.activo) return 'Cámara activa; estado abajo.';
+    final estado = seguimiento.estado.value;
+    if (estado.startsWith('No se pudo') ||
+        estado.startsWith('Seguimiento detenido')) {
+      return estado;
+    }
+    return 'Cámara apagada.';
+  }
+
   Future<void> _activarSeguimientoOcular() async {
     final seguimiento = SeguimientoOcularService.instance;
     if (seguimiento.activo || seguimiento.pausado) {
@@ -666,10 +704,10 @@ class _LoginViewState extends State<LoginView> {
           title: const Text('Consentimiento para cámara y gestos'),
           content: const Text(
             'La cámara frontal se procesa solo en este dispositivo para '
-            'detectar el rostro y los parpadeos. No se guardan ni transmiten '
-            'imágenes. El puntero móvil estima la posición del rostro; no es '
-            'un rastreador ocular preciso ni una herramienta clínica. Puedes '
-            'desactivar la cámara cuando quieras.',
+            'detectar los iris, estimar la dirección de la mirada y reconocer '
+            'parpadeos y gestos de cabeza. No se guardan ni transmiten imágenes. '
+            'La estimación no es una herramienta clínica. Puedes desactivar '
+            'la cámara cuando quieras.',
           ),
           actions: [
             TextButton(
@@ -1036,6 +1074,61 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
+  Future<void> _mostrarAyudaAccesibilidad() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ayudas de accesibilidad'),
+        scrollable: true,
+        content: const SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Lectura en voz alta',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text('Lee controles y mensajes; no usa el micrófono.'),
+              SizedBox(height: 12),
+              Text(
+                'Comandos de voz',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Activa la opción y toca “Iniciar comandos de voz”. Di '
+                '“seleccionar” y el nombre del campo; “redactar” dicta, '
+                '“borrar” elimina un carácter y “borrar todo” pide '
+                'confirmación. “Salir” o “no” termina el dictado.',
+              ),
+              SizedBox(height: 12),
+              Text(
+                'Seguimiento por gestos',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Activa la opción y luego la cámara; mira al centro de la '
+                'pantalla con ojos abiertos para calibrar. El punto sigue la '
+                'dirección estimada mediante los iris; dos parpadeos seleccionan, '
+                'asentir confirma y negar cancela. Se procesa en este dispositivo; '
+                'la luz y la postura afectan la estimación.',
+              ),
+              SizedBox(height: 12),
+              Text('El micrófono y la cámara solo se activan al iniciarlos.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _abrirRegistro() async {
     if (_cargando) return;
 
@@ -1056,6 +1149,8 @@ class _LoginViewState extends State<LoginView> {
   @override
   void dispose() {
     _timerErrorGeneral?.cancel();
+    _timerReanudacionDictado?.cancel();
+    _guardiaReinicioVoz.cancelar();
     _deteniendoDictado = true;
     SeguimientoOcularService.instance.estado.removeListener(
       _actualizarEstadoOcular,
@@ -1162,41 +1257,50 @@ class _LoginViewState extends State<LoginView> {
                               ),
                               child: Column(
                                 children: [
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Lectura en voz alta'),
-                                    subtitle: const Text(
-                                      'Lee en voz alta controles y mensajes. No usa el micrófono.',
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text('Lectura en voz alta'),
+                                      subtitle: const Text(
+                                        'Lee en voz alta controles y mensajes. No usa el micrófono.',
+                                      ),
+                                      value:
+                                          VitaSacraApp.of(context)
+                                              ?.lecturaVoz ??
+                                          false,
+                                      onChanged: (valor) async {
+                                        await VitaSacraApp.of(context)
+                                            ?.cambiarLecturaVoz(valor);
+                                        if (!valor) {
+                                          await LecturaVozService.instance
+                                              .detener();
+                                        }
+                                      },
                                     ),
-                                    value:
-                                        VitaSacraApp.of(context)?.lecturaVoz ??
-                                        false,
-                                    onChanged: (valor) async {
-                                      await VitaSacraApp.of(context)
-                                          ?.cambiarLecturaVoz(valor);
-                                      if (!valor) {
-                                        await LecturaVozService.instance
-                                            .detener();
-                                      }
-                                    },
                                   ),
                                   const Divider(height: 1),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text(
-                                      'Comandos y dictado por voz',
-                                    ),
-                                    subtitle: Text(
-                                      _dictadoActivo ? _estadoDictado : 'El micrófono solo inicia al tocar el botón.',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text(
+                                        'Comandos y dictado por voz',
                                       ),
+                                      subtitle: Text(
+                                        _dictadoActivo
+                                            ? _estadoDictado
+                                            : 'Micrófono apagado.',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      value:
+                                          VitaSacraApp.of(context)
+                                              ?.comandosVozHabilitados ??
+                                          false,
+                                      onChanged: _establecerPreferenciaVoz,
                                     ),
-                                    value:
-                                        VitaSacraApp.of(context)
-                                            ?.comandosVozHabilitados ??
-                                        false,
-                                    onChanged: _establecerPreferenciaVoz,
                                   ),
                                   if (VitaSacraApp.of(context)
                                           ?.comandosVozHabilitados ==
@@ -1218,37 +1322,25 @@ class _LoginViewState extends State<LoginView> {
                                                 : 'Iniciar comandos de voz',
                                           ),
                                         ),
-                                        const Padding(
-                                          padding: EdgeInsets.only(bottom: 8),
-                                          child: Text(
-                                            'Di “seleccionar” y luego el nombre del campo; “redactar” dicta, '
-                                            '“borrar” elimina un carácter y “borrar todo” pide confirmación. '
-                                            '“Salir” o “no” abandona el campo; “desplazar hacia arriba/abajo” mueve la página. '
-                                            'La app no guarda audio; el reconocimiento usa el servicio de voz del dispositivo.',
-                                            style: TextStyle(fontSize: 12),
-                                          ),
-                                        ),
                                       ],
                                     ),
                                   const Divider(height: 1),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text(
-                                      'Habilitar controles de cámara por gesto',
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text(
+                                        'Controles de cámara por gesto',
+                                      ),
+                                      subtitle: Text(
+                                        _estadoSeguimientoOcularBreve(),
+                                      ),
+                                      value:
+                                          VitaSacraApp.of(context)
+                                              ?.gestosHabilitados ??
+                                          false,
+                                      onChanged: _establecerPreferenciaGestos,
                                     ),
-                                    subtitle: Text(
-                                      VitaSacraApp.of(
-                                                context,
-                                              )?.objetivoGestualSeleccionado ==
-                                              true
-                                          ? 'Objetivo seleccionado. Asiente para confirmar.'
-                                          : 'El seguimiento estima la posición del rostro; los ojos y gestos se detectan aparte. La calibración no activa acciones.',
-                                    ),
-                                    value:
-                                        VitaSacraApp.of(context)
-                                            ?.gestosHabilitados ??
-                                        false,
-                                    onChanged: _establecerPreferenciaGestos,
                                   ),
                                   if (VitaSacraApp.of(context)
                                           ?.gestosHabilitados ==
@@ -1352,7 +1444,7 @@ class _LoginViewState extends State<LoginView> {
                                             builder: (context, progreso, _) =>
                                                 LinearProgressIndicator(
                                                   value: progreso,
-                                                  semanticsLabel: 'Progreso de calibración facial',
+                                                  semanticsLabel: 'Progreso de calibración de mirada',
                                                 ),
                                           ),
                                           const SizedBox(height: 6),
@@ -1364,7 +1456,7 @@ class _LoginViewState extends State<LoginView> {
                                             builder: (context, progreso, _) => Text(
                                               progreso >= 1
                                                   ? 'Calibración completa.'
-                                                  : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
+                                                  : 'Calibrando mirada: ${(progreso * 12).round()} de 12 muestras estables.',
                                             ),
                                           ),
                                           ValueListenableBuilder<bool>(
@@ -1386,18 +1478,13 @@ class _LoginViewState extends State<LoginView> {
                                         ],
                                       ),
                                     ),
-                                  const Padding(
-                                    padding: EdgeInsets.only(
-                                      top: 4,
-                                      bottom: 12,
-                                    ),
-                                    child: Text(
-                                      'La cámara solo procesa imágenes mientras está activada y se detiene al desactivarla. '
-                                      'El puntero estima la posición del rostro; los parpadeos y movimientos de cabeza son controles aproximados, '
-                                      'no un rastreador ocular preciso ni una herramienta clínica.',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                      onPressed: _mostrarAyudaAccesibilidad,
+                                      icon: const Icon(Icons.help_outline),
+                                      label: const Text(
+                                        'Cómo usar estas ayudas',
                                       ),
                                     ),
                                   ),

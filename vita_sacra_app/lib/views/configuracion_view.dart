@@ -88,8 +88,8 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           title: const Text('Consentimiento para cámara y gestos'),
           content: const Text(
             'La cámara se procesa solo en este dispositivo para detectar el '
-            'rostro y los parpadeos. El puntero móvil estima la posición del '
-            'rostro, no la dirección exacta de los ojos; no se guardan ni '
+            'iris, la dirección estimada de la mirada y los parpadeos. El '
+            'puntero sigue la mirada estimada; no se guardan ni '
             'transmiten imágenes. Puedes desactivar la cámara cuando quieras.',
           ),
           actions: [
@@ -467,13 +467,13 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
                         children: [
                           LinearProgressIndicator(
                             value: progreso,
-                            semanticsLabel: 'Progreso de calibración facial',
+                            semanticsLabel: 'Progreso de calibración de mirada',
                           ),
                           const SizedBox(height: 6),
                           Text(
                             progreso >= 1
                                 ? 'Calibración completa.'
-                                : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
+                                : 'Calibrando mirada: ${(progreso * 12).round()} de 12 muestras estables.',
                           ),
                         ],
                       ),
@@ -499,10 +499,11 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           const Padding(
             padding: EdgeInsets.only(top: 4, bottom: 12),
             child: Text(
-              'El puntero móvil estima la posición del rostro; los parpadeos '
-              'se detectan por separado. Mueve la cabeza para cambiar el objetivo, '
-              'parpadea dos veces para seleccionarlo y asiente para confirmar. '
-              'No es un rastreador ocular preciso ni una herramienta clínica.',
+              'El puntero móvil estima la dirección de la mirada con los iris; '
+              'la cámara se procesa en este dispositivo y no guarda imágenes. '
+              'Mueve los ojos para cambiar el objetivo; parpadea dos veces '
+              'para seleccionarlo, asiente para confirmar y niega para cancelar. '
+              'Es una estimación, no una herramienta clínica.',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
