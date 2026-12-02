@@ -41,8 +41,10 @@ class _LoginViewState extends State<LoginView> {
   bool _mostrandoOpciones = false;
   bool _seguimientoOcular = false;
   bool _dictadoActivo = false;
+  bool _modoComandosVoz = false;
   bool _deteniendoDictado = false;
   bool _modoDictadoContenido = false;
+  final ScrollController _desplazamientoLogin = ScrollController();
   String _estadoDictado = 'Micrófono detenido.';
   final SpeechToText _speechToText = SpeechToText();
 
@@ -375,8 +377,10 @@ class _LoginViewState extends State<LoginView> {
 
     setState(() {
       _dictadoActivo = true;
+      _modoComandosVoz = false;
       _modoDictadoContenido = false;
-      _estadoDictado = 'Escuchando comandos. Di “correo”, “contraseña”, “dictar” o “cancelar”.';
+      _estadoDictado =
+          'Micrófono activo. Di “seleccionar” para activar comandos.';
     });
     await _escucharDictado();
   }
@@ -409,6 +413,7 @@ class _LoginViewState extends State<LoginView> {
       if (!mounted) return;
       setState(() {
         _dictadoActivo = false;
+        _modoComandosVoz = false;
         _modoDictadoContenido = false;
         _estadoDictado = 'No se pudo iniciar el micrófono. Comprueba los permisos y vuelve a intentarlo.';
       });
@@ -432,6 +437,7 @@ class _LoginViewState extends State<LoginView> {
       if (mounted) {
         setState(() {
           _dictadoActivo = false;
+          _modoComandosVoz = false;
           _modoDictadoContenido = false;
           _estadoDictado = estado;
         });
@@ -439,16 +445,138 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
-  void _procesarComandoDictado(String frase) {
+  TextEditingController? _controladorCampoEnfocado() {
+    if (_correoFocusNode.hasFocus) return _correoController;
+    if (_contrasenaFocusNode.hasFocus &&
+        (!_biometriaDisponible || _permitirContrasena)) {
+      return _contrasenaController;
+    }
+    return null;
+  }
+
+  void _borrarCaracterEnCampo() {
+    final controller = _controladorCampoEnfocado();
+    if (controller == null) {
+      setState(() => _estadoDictado = 'Selecciona un campo antes de borrar.');
+      return;
+    }
+    final valor = controller.value;
+    var inicio = valor.selection.isValid
+        ? valor.selection.start
+        : valor.text.length;
+    var fin = valor.selection.isValid ? valor.selection.end : inicio;
+    if (inicio == fin && inicio > 0) {
+      inicio--;
+      final unidad = valor.text.codeUnitAt(inicio);
+      if (unidad >= 0xDC00 &&
+          unidad <= 0xDFFF &&
+          inicio > 0 &&
+          valor.text.codeUnitAt(inicio - 1) >= 0xD800 &&
+          valor.text.codeUnitAt(inicio - 1) <= 0xDBFF) {
+        inicio--;
+      }
+    }
+    controller.value = TextEditingValue(
+      text: valor.text.replaceRange(inicio, fin, ''),
+      selection: TextSelection.collapsed(offset: inicio),
+    );
+    setState(() => _estadoDictado = 'Se borró el elemento seleccionado.');
+  }
+
+  Future<void> _procesarComandoDictado(String frase) async {
     final comando = AnalizadorComandosVoz.analizar(frase);
+    if (comando.tipo == TipoComandoVoz.activarModoComandos) {
+      setState(() {
+        _modoComandosVoz = true;
+        _modoDictadoContenido = false;
+        _estadoDictado =
+            'Modo de comandos activo. Di el nombre del campo, “redactar”, '
+            '“salir”, “borrar” o “desplazar hacia arriba/abajo”.';
+      });
+      return;
+    }
     if (comando.tipo == TipoComandoVoz.detener ||
         comando.tipo == TipoComandoVoz.cancelar) {
       _detenerDictado();
       setState(() {
         _dictadoActivo = false;
+        _modoComandosVoz = false;
         _modoDictadoContenido = false;
         _estadoDictado = 'Dictado y micrófono detenidos.';
       });
+      return;
+    }
+    if (comando.tipo == TipoComandoVoz.salirCampo) {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _modoComandosVoz = false;
+        _modoDictadoContenido = false;
+        _estadoDictado = 'Saliste del campo y del modo de comandos. Di “seleccionar” para activarlos otra vez.';
+      });
+      return;
+    }
+    if (!_modoComandosVoz) {
+      setState(
+        () => _estadoDictado = 'Di “seleccionar” antes de usar un comando.',
+      );
+      return;
+    }
+    if (comando.tipo == TipoComandoVoz.borrarUno) {
+      _borrarCaracterEnCampo();
+      return;
+    }
+    if (comando.tipo == TipoComandoVoz.borrarTodo) {
+      final controller = _controladorCampoEnfocado();
+      if (controller == null) {
+        setState(
+          () => _estadoDictado = 'Selecciona un campo antes de vaciarlo.',
+        );
+        return;
+      }
+      final confirmado = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Vaciar campo'),
+          content: const Text(
+            '¿Quieres borrar todo el texto únicamente del campo seleccionado?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Borrar todo'),
+            ),
+          ],
+        ),
+      );
+      if (confirmado == true) {
+        controller.clear();
+        setState(() => _estadoDictado = 'Se vació el campo seleccionado.');
+      } else if (mounted) {
+        setState(() => _estadoDictado = 'Se conservó el contenido del campo.');
+      }
+      return;
+    }
+    if (comando.tipo == TipoComandoVoz.desplazarArriba ||
+        comando.tipo == TipoComandoVoz.desplazarAbajo) {
+      if (!_desplazamientoLogin.hasClients) return;
+      final direccion = comando.tipo == TipoComandoVoz.desplazarArriba ? -1 : 1;
+      final destino =
+          (_desplazamientoLogin.offset +
+                  direccion * MediaQuery.sizeOf(context).height * 0.75)
+              .clamp(
+                _desplazamientoLogin.position.minScrollExtent,
+                _desplazamientoLogin.position.maxScrollExtent,
+              )
+              .toDouble();
+      await _desplazamientoLogin.animateTo(
+        destino,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
       return;
     }
     if (comando.tipo == TipoComandoVoz.seleccionarCampo) {
@@ -464,7 +592,7 @@ class _LoginViewState extends State<LoginView> {
       }
       setState(() {
         _estadoDictado =
-            'Campo ${comando.destino} seleccionado. Di “dictar” para empezar.';
+            'Campo ${comando.destino} seleccionado. Di “redactar” para empezar.';
       });
       return;
     }
@@ -477,7 +605,9 @@ class _LoginViewState extends State<LoginView> {
       }
       setState(() {
         _modoDictadoContenido = true;
-        _estadoDictado = 'Dictando en el campo seleccionado. Di “detener dictado” para terminar.';
+        _estadoDictado =
+            'Dictando en el campo seleccionado. Di “salir” o “no” para salir; '
+            '“borrar” elimina un carácter y “borrar todo” pide confirmación.';
       });
       return;
     }
@@ -939,6 +1069,7 @@ class _LoginViewState extends State<LoginView> {
     _entrarFocusNode.dispose();
     _registroFocusNode.dispose();
     _authService.cerrarServicio();
+    _desplazamientoLogin.dispose();
     super.dispose();
   }
 
@@ -954,6 +1085,7 @@ class _LoginViewState extends State<LoginView> {
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
+                controller: _desplazamientoLogin,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 24.0,
                   vertical: 20.0,
@@ -1010,242 +1142,269 @@ class _LoginViewState extends State<LoginView> {
                           ),
                         ),
                         const SizedBox(height: 28),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: colores.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: colores.outlineVariant),
+                        ExpansionTile(
+                          title: const Text('Opciones de accesibilidad'),
+                          subtitle: const Text(
+                            'Ayudas opcionales; el micrófono y la cámara no se activan hasta que los inicies.',
                           ),
-                          child: Column(
-                            children: [
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text('Lectura en voz alta'),
-                                subtitle: const Text(
-                                  'Lee controles y mensajes al activar esta opción.',
-                                ),
-                                value:
-                                    VitaSacraApp.of(context)?.lecturaVoz ??
-                                    false,
-                                onChanged: (valor) async {
-                                  await VitaSacraApp.of(context)
-                                      ?.cambiarLecturaVoz(valor);
-                                  if (!valor) {
-                                    await LecturaVozService.instance.detener();
-                                  }
-                                },
+                          tilePadding: EdgeInsets.zero,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
                               ),
-                              const Divider(height: 1),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text('Comandos y dictado por voz'),
-                                subtitle: Text(
-                                  _dictadoActivo ? _estadoDictado : 'Preferencia guardada; el micrófono solo se inicia al tocar el botón.',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
+                              decoration: BoxDecoration(
+                                color: colores.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: colores.outlineVariant,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text('Lectura en voz alta'),
+                                    subtitle: const Text(
+                                      'Lee en voz alta controles y mensajes. No usa el micrófono.',
+                                    ),
+                                    value:
+                                        VitaSacraApp.of(context)?.lecturaVoz ??
+                                        false,
+                                    onChanged: (valor) async {
+                                      await VitaSacraApp.of(context)
+                                          ?.cambiarLecturaVoz(valor);
+                                      if (!valor) {
+                                        await LecturaVozService.instance
+                                            .detener();
+                                      }
+                                    },
                                   ),
-                                ),
-                                value:
-                                    VitaSacraApp.of(context)
-                                        ?.comandosVozHabilitados ??
-                                    false,
-                                onChanged: _establecerPreferenciaVoz,
-                              ),
-                              if (VitaSacraApp.of(context)
-                                      ?.comandosVozHabilitados ==
-                                  true)
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    TextButton.icon(
-                                      onPressed: _alternarDictado,
-                                      icon: Icon(
-                                        _dictadoActivo
-                                            ? Icons.mic_off
-                                            : Icons.mic_none_outlined,
-                                      ),
-                                      label: Text(
-                                        _dictadoActivo
-                                            ? 'Detener micrófono'
-                                            : 'Iniciar comandos de voz',
+                                  const Divider(height: 1),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text(
+                                      'Comandos y dictado por voz',
+                                    ),
+                                    subtitle: Text(
+                                      _dictadoActivo ? _estadoDictado : 'El micrófono solo inicia al tocar el botón.',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    const Padding(
-                                      padding: EdgeInsets.only(bottom: 8),
-                                      child: Text(
-                                        'Di “correo” o “contraseña”, luego “dictar”. '
-                                        'Di “detener dictado” o “cancelar” para parar. '
-                                        'La app no guarda audio; el reconocimiento usa el servicio de voz del dispositivo.',
-                                        style: TextStyle(fontSize: 12),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              const Divider(height: 1),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'Habilitar controles de cámara por gesto',
-                                ),
-                                subtitle: Text(
-                                  VitaSacraApp.of(context)
-                                              ?.objetivoGestualSeleccionado ==
-                                          true
-                                      ? 'Objetivo seleccionado. Asiente para confirmar.'
-                                      : SeguimientoOcularService
-                                            .instance
-                                            .estado
-                                            .value,
-                                ),
-                                value:
-                                    VitaSacraApp.of(context)
-                                        ?.gestosHabilitados ??
-                                    false,
-                                onChanged: _establecerPreferenciaGestos,
-                              ),
-                              if (VitaSacraApp.of(context)?.gestosHabilitados ==
-                                  true)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    children: [
-                                      FilledButton.tonalIcon(
-                                        onPressed: _activarSeguimientoOcular,
-                                        icon: Icon(
-                                          _seguimientoOcular ||
-                                                  SeguimientoOcularService
-                                                      .instance
-                                                      .pausado
-                                              ? Icons.stop
-                                              : Icons.videocam_outlined,
-                                        ),
-                                        label: Text(
-                                          _seguimientoOcular ||
-                                                  SeguimientoOcularService
-                                                      .instance
-                                                      .pausado
-                                              ? 'Desactivar cámara'
-                                              : 'Activar cámara en esta sesión',
-                                        ),
-                                      ),
-                                      if (_seguimientoOcular ||
-                                          SeguimientoOcularService
-                                              .instance
-                                              .pausado) ...[
+                                    value:
+                                        VitaSacraApp.of(context)
+                                            ?.comandosVozHabilitados ??
+                                        false,
+                                    onChanged: _establecerPreferenciaVoz,
+                                  ),
+                                  if (VitaSacraApp.of(context)
+                                          ?.comandosVozHabilitados ==
+                                      true)
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
                                         TextButton.icon(
-                                          onPressed: _alternarPausaSeguimiento,
+                                          onPressed: _alternarDictado,
                                           icon: Icon(
-                                            SeguimientoOcularService
-                                                    .instance
-                                                    .pausado
-                                                ? Icons.play_arrow
-                                                : Icons.pause,
+                                            _dictadoActivo
+                                                ? Icons.mic_off
+                                                : Icons.mic_none_outlined,
                                           ),
                                           label: Text(
-                                            SeguimientoOcularService
-                                                    .instance
-                                                    .pausado
-                                                ? 'Reanudar'
-                                                : 'Pausar',
+                                            _dictadoActivo
+                                                ? 'Detener micrófono'
+                                                : 'Iniciar comandos de voz',
                                           ),
                                         ),
-                                        TextButton.icon(
-                                          onPressed: SeguimientoOcularService
-                                              .instance
-                                              .recalibrar,
-                                          icon: const Icon(
-                                            Icons.center_focus_strong,
+                                        const Padding(
+                                          padding: EdgeInsets.only(bottom: 8),
+                                          child: Text(
+                                            'Di “seleccionar” y luego el nombre del campo; “redactar” dicta, '
+                                            '“borrar” elimina un carácter y “borrar todo” pide confirmación. '
+                                            '“Salir” o “no” abandona el campo; “desplazar hacia arriba/abajo” mueve la página. '
+                                            'La app no guarda audio; el reconocimiento usa el servicio de voz del dispositivo.',
+                                            style: TextStyle(fontSize: 12),
                                           ),
-                                          label: const Text('Recalibrar'),
                                         ),
                                       ],
-                                    ],
+                                    ),
+                                  const Divider(height: 1),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text(
+                                      'Habilitar controles de cámara por gesto',
+                                    ),
+                                    subtitle: Text(
+                                      VitaSacraApp.of(
+                                                context,
+                                              )?.objetivoGestualSeleccionado ==
+                                              true
+                                          ? 'Objetivo seleccionado. Asiente para confirmar.'
+                                          : 'El seguimiento estima la posición del rostro; los ojos y gestos se detectan aparte. La calibración no activa acciones.',
+                                    ),
+                                    value:
+                                        VitaSacraApp.of(context)
+                                            ?.gestosHabilitados ??
+                                        false,
+                                    onChanged: _establecerPreferenciaGestos,
                                   ),
-                                ),
-                              if (_seguimientoOcular)
-                                Container(
-                                  width: double.infinity,
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: colores.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Semantics(
-                                        liveRegion: true,
-                                        child: Text(
-                                          SeguimientoOcularService
-                                              .instance
-                                              .estado
-                                              .value,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      ValueListenableBuilder<double>(
-                                        valueListenable:
-                                            SeguimientoOcularService
-                                                .instance
-                                                .progresoCalibracion,
-                                        builder: (context, progreso, _) =>
-                                            LinearProgressIndicator(
-                                              value: progreso,
-                                              semanticsLabel: 'Progreso de calibración facial',
+                                  if (VitaSacraApp.of(context)
+                                          ?.gestosHabilitados ==
+                                      true)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        children: [
+                                          FilledButton.tonalIcon(
+                                            onPressed:
+                                                _activarSeguimientoOcular,
+                                            icon: Icon(
+                                              _seguimientoOcular ||
+                                                      SeguimientoOcularService
+                                                          .instance
+                                                          .pausado
+                                                  ? Icons.stop
+                                                  : Icons.videocam_outlined,
                                             ),
+                                            label: Text(
+                                              _seguimientoOcular ||
+                                                      SeguimientoOcularService
+                                                          .instance
+                                                          .pausado
+                                                  ? 'Desactivar cámara'
+                                                  : 'Activar cámara en esta sesión',
+                                            ),
+                                          ),
+                                          if ((_seguimientoOcular ||
+                                                  SeguimientoOcularService
+                                                      .instance
+                                                      .pausado) &&
+                                              SeguimientoOcularService
+                                                  .instance
+                                                  .calibrado) ...[
+                                            TextButton.icon(
+                                              onPressed:
+                                                  _alternarPausaSeguimiento,
+                                              icon: Icon(
+                                                SeguimientoOcularService
+                                                        .instance
+                                                        .pausado
+                                                    ? Icons.play_arrow
+                                                    : Icons.pause,
+                                              ),
+                                              label: Text(
+                                                SeguimientoOcularService
+                                                        .instance
+                                                        .pausado
+                                                    ? 'Reanudar'
+                                                    : 'Pausar',
+                                              ),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed:
+                                                  SeguimientoOcularService
+                                                      .instance
+                                                      .recalibrar,
+                                              icon: const Icon(
+                                                Icons.center_focus_strong,
+                                              ),
+                                              label: const Text('Recalibrar'),
+                                            ),
+                                          ],
+                                        ],
                                       ),
-                                      const SizedBox(height: 6),
-                                      ValueListenableBuilder<double>(
-                                        valueListenable:
-                                            SeguimientoOcularService
-                                                .instance
-                                                .progresoCalibracion,
-                                        builder: (context, progreso, _) => Text(
-                                          progreso >= 1
-                                              ? 'Calibración completa.'
-                                              : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
-                                        ),
+                                    ),
+                                  if (_seguimientoOcular)
+                                    Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: colores.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                      ValueListenableBuilder<bool>(
-                                        valueListenable:
-                                            SeguimientoOcularService
-                                                .instance
-                                                .parpadeoDuranteCalibracion,
-                                        builder: (context, detectado, _) =>
-                                            detectado
-                                            ? const Text(
-                                                'Parpadeo detectado durante la calibración.',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Semantics(
+                                            liveRegion: true,
+                                            child: Text(
+                                              SeguimientoOcularService
+                                                  .instance
+                                                  .estado
+                                                  .value,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          ValueListenableBuilder<double>(
+                                            valueListenable:
+                                                SeguimientoOcularService
+                                                    .instance
+                                                    .progresoCalibracion,
+                                            builder: (context, progreso, _) =>
+                                                LinearProgressIndicator(
+                                                  value: progreso,
+                                                  semanticsLabel: 'Progreso de calibración facial',
                                                 ),
-                                              )
-                                            : const SizedBox.shrink(),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          ValueListenableBuilder<double>(
+                                            valueListenable:
+                                                SeguimientoOcularService
+                                                    .instance
+                                                    .progresoCalibracion,
+                                            builder: (context, progreso, _) => Text(
+                                              progreso >= 1
+                                                  ? 'Calibración completa.'
+                                                  : 'Calibrando rostro: ${(progreso * 12).round()} de 12 muestras estables.',
+                                            ),
+                                          ),
+                                          ValueListenableBuilder<bool>(
+                                            valueListenable:
+                                                SeguimientoOcularService
+                                                    .instance
+                                                    .parpadeoDuranteCalibracion,
+                                            builder: (context, detectado, _) =>
+                                                detectado
+                                                ? const Text(
+                                                    'Parpadeo detectado durante la calibración.',
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
+                                  const Padding(
+                                    padding: EdgeInsets.only(
+                                      top: 4,
+                                      bottom: 12,
+                                    ),
+                                    child: Text(
+                                      'La cámara solo procesa imágenes mientras está activada y se detiene al desactivarla. '
+                                      'El puntero estima la posición del rostro; los parpadeos y movimientos de cabeza son controles aproximados, '
+                                      'no un rastreador ocular preciso ni una herramienta clínica.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              const Padding(
-                                padding: EdgeInsets.only(top: 4, bottom: 12),
-                                child: Text(
-                                  'La cámara sigue activa al entrar al sistema y se desactiva desde este control. '
-                                  'En móvil el puntero estima la posición del rostro; los ojos abiertos y los parpadeos '
-                                  'se detectan por separado. No es un rastreador ocular preciso ni una herramienta clínica.',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 20),
                         if (_mensajeErrorGeneral != null) ...[

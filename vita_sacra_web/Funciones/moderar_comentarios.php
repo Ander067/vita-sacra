@@ -45,14 +45,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         )
         : false;
 
-    $estadosPermitidos = [
-        'aprobar' => 1,
-        'ocultar' => 3
+    $accionesPermitidas = [
+        'aprobar' => [
+            'estado' => 1,
+            'esperados' => [2, 2],
+            'mensaje' => 'El comentario fue aprobado y ya puede mostrarse públicamente.',
+            'resolucion' => 'Comentario aprobado tras revisión administrativa.'
+        ],
+        'ocultar' => [
+            'estado' => 3,
+            'esperados' => [1, 2],
+            'mensaje' => 'El comentario fue ocultado.',
+            'resolucion' => 'Comentario ocultado tras revisión administrativa.'
+        ],
+        'restaurar' => [
+            'estado' => 1,
+            'esperados' => [3, 3],
+            'mensaje' => 'El comentario volvió a estar disponible públicamente.',
+            'resolucion' => 'Comentario restaurado tras revisión administrativa.'
+        ],
+        'resolver_reporte' => [
+            'mensaje' => 'El reporte del comentario fue marcado como resuelto.',
+            'resolucion' => 'Reporte revisado en la bandeja de moderación.'
+        ]
     ];
 
     if (
         !is_string($accion)
-        || !isset($estadosPermitidos[$accion])
+        || !isset($accionesPermitidas[$accion])
         || $idComentario === false
     ) {
         $_SESSION['flash_moderacion_comentarios'] = [
@@ -68,32 +88,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $nuevoEstado = $estadosPermitidos[$accion];
+    $accionSeleccionada = $accionesPermitidas[$accion];
+    $mysqli->begin_transaction();
 
-    $actualizarComentario = $mysqli->prepare(
-        "UPDATE comentarios
-         SET estatus = ?
-         WHERE id_com = ?
-           AND estatus = 2"
-    );
+    try {
+        if ($accion !== 'resolver_reporte') {
+            $actualizarComentario = $mysqli->prepare(
+                "UPDATE comentarios
+                 SET estatus = ?
+                 WHERE id_com = ?
+                   AND estatus IN (?, ?)"
+            );
+            $estadoEsperadoPrimero = $accionSeleccionada['esperados'][0];
+            $estadoEsperadoSegundo = $accionSeleccionada['esperados'][1];
+            $actualizarComentario->bind_param(
+                'iiii',
+                $accionSeleccionada['estado'],
+                $idComentario,
+                $estadoEsperadoPrimero,
+                $estadoEsperadoSegundo
+            );
+            $actualizarComentario->execute();
+            $actualizado = $actualizarComentario->affected_rows === 1;
+            $actualizarComentario->close();
 
-    $actualizarComentario->bind_param(
-        'ii',
-        $nuevoEstado,
-        $idComentario
-    );
+            if (!$actualizado) {
+                throw new DomainException(
+                    'El comentario ya no está en ese estado o no se encontró.'
+                );
+            }
+        }
 
-    $actualizarComentario->execute();
-    $actualizado = $actualizarComentario->affected_rows === 1;
-    $actualizarComentario->close();
+        $administradorId = (int)$_SESSION['id_usr'];
+        $actualizarReportes = $mysqli->prepare(
+            "UPDATE reportes
+             SET estatus = 'resuelto',
+                 administrador_id = ?,
+                 resolucion = ?
+             WHERE com_id = ?
+               AND estatus = 'pendiente'"
+        );
+        $actualizarReportes->bind_param(
+            'isi',
+            $administradorId,
+            $accionSeleccionada['resolucion'],
+            $idComentario
+        );
+        $actualizarReportes->execute();
+        $reportesActualizados = $actualizarReportes->affected_rows;
+        $actualizarReportes->close();
 
-    if ($actualizado) {
-        $mensaje = $accion === 'aprobar'
-            ? 'El comentario fue aprobado y ya puede mostrarse públicamente.'
-            : 'El comentario fue ocultado.';
+        if ($accion === 'resolver_reporte' && $reportesActualizados < 1) {
+            throw new DomainException(
+                'El comentario ya no tiene reportes pendientes.'
+            );
+        }
+
+        $mysqli->commit();
+        $mensaje = $accionSeleccionada['mensaje'];
         $tipo = 'exito';
-    } else {
-        $mensaje = 'El comentario ya no está pendiente o no se encontró.';
+    } catch (DomainException $error) {
+        $mysqli->rollback();
+        $mensaje = $error->getMessage();
+        $tipo = 'error';
+    } catch (Throwable $error) {
+        $mysqli->rollback();
+        error_log(
+            'Vita Sacra: error al moderar comentario, código '
+            . $error->getCode()
+        );
+        $mensaje = 'No fue posible moderar el comentario. Intenta nuevamente.';
         $tipo = 'error';
     }
 
@@ -113,16 +177,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = $_SESSION['flash_moderacion_comentarios'];
 unset($_SESSION['flash_moderacion_comentarios']);
 
+$filtroRecibido = $_GET['estado'] ?? 'pendientes';
+$filtro = is_string($filtroRecibido) ? $filtroRecibido : 'pendientes';
+$condicionesFiltro = [
+    'todos' => '1 = 1',
+    'pendientes' => 'c.estatus = 2',
+    'publicados' => 'c.estatus = 1',
+    'ocultos' => 'c.estatus IN (0, 3)',
+    'reportados' => "EXISTS (
+        SELECT 1
+        FROM reportes r_filtro
+        WHERE r_filtro.com_id = c.id_com
+          AND r_filtro.estatus = 'pendiente'
+    )"
+];
+if (!isset($condicionesFiltro[$filtro])) {
+    $filtro = 'pendientes';
+}
+
 $consultaPendientes = $mysqli->prepare(
     "SELECT
         c.id_com,
         c.comentario,
         c.fecha,
+        c.estatus,
         u.nom_usr AS usuario,
         b.id_blog,
         b.titulo AS publicacion,
         em.resultado AS motivo_resultado,
-        em.detalle AS motivo_detalle
+        em.detalle AS motivo_detalle,
+        (
+            SELECT COUNT(*)
+            FROM reportes r_pendientes
+            WHERE r_pendientes.com_id = c.id_com
+              AND r_pendientes.estatus = 'pendiente'
+        ) AS reportes_pendientes,
+        (
+            SELECT GROUP_CONCAT(
+                DISTINCT r_motivo.motivo
+                ORDER BY r_motivo.fecha DESC
+                SEPARATOR ' · '
+            )
+            FROM reportes r_motivo
+            WHERE r_motivo.com_id = c.id_com
+              AND r_motivo.estatus = 'pendiente'
+        ) AS motivos_reportes
      FROM comentarios c
      INNER JOIN usuario u
         ON u.id_usr = c.usr_id
@@ -134,9 +233,9 @@ $consultaPendientes = $mysqli->prepare(
             FROM evaluaciones_moderacion em_reciente
             WHERE em_reciente.com_id = c.id_com
         )
-     WHERE c.estatus = 2
+     WHERE {$condicionesFiltro[$filtro]}
      ORDER BY c.fecha ASC, c.id_com ASC
-     LIMIT 100"
+     "
 );
 
 $consultaPendientes->execute();
@@ -203,27 +302,58 @@ require_once __DIR__ . '/componentes/cabecera.php';
         <section class="seccion-admin" aria-labelledby="titulo-pendientes">
             <div class="encabezado-seccion-admin">
                 <div>
-                    <h2 id="titulo-pendientes">Pendientes de revisión</h2>
+                    <h2 id="titulo-pendientes">Comentarios de la comunidad</h2>
                     <p>
-                        Aprobar muestra el comentario públicamente; ocultar
-                        lo mantiene fuera de la publicación.
+                        Consulta comentarios publicados, pendientes,
+                        ocultos y reportados. La identidad de quien reporta
+                        no se muestra en esta bandeja.
                     </p>
                 </div>
             </div>
 
+            <form method="GET" class="formulario-filtros">
+                <label for="filtro-estado-comentario">Mostrar</label>
+                <select id="filtro-estado-comentario" name="estado">
+                    <option value="pendientes" <?php echo $filtro === 'pendientes' ? 'selected' : ''; ?>>Pendientes</option>
+                    <option value="reportados" <?php echo $filtro === 'reportados' ? 'selected' : ''; ?>>Con reportes pendientes</option>
+                    <option value="publicados" <?php echo $filtro === 'publicados' ? 'selected' : ''; ?>>Publicados</option>
+                    <option value="ocultos" <?php echo $filtro === 'ocultos' ? 'selected' : ''; ?>>Ocultos o retirados</option>
+                    <option value="todos" <?php echo $filtro === 'todos' ? 'selected' : ''; ?>>Todos</option>
+                </select>
+                <button class="boton" type="submit">Aplicar filtro</button>
+            </form>
+
             <?php if ($comentarios === []): ?>
                 <div class="tarjeta-actividad">
-                    <h3>No hay comentarios pendientes</h3>
+                    <h3>No hay comentarios para este filtro</h3>
                     <p>La bandeja de moderación está al día.</p>
                 </div>
             <?php else: ?>
                 <div class="actividad-admin">
                     <?php foreach ($comentarios as $comentario): ?>
+                        <?php
+                        $estadoComentario = (int)$comentario['estatus'];
+                        $nombreEstado = [
+                            0 => 'Retirado',
+                            1 => 'Publicado',
+                            2 => 'Pendiente',
+                            3 => 'Oculto'
+                        ][$estadoComentario] ?? 'Estado desconocido';
+                        $cantidadReportes = (int)(
+                            $comentario['reportes_pendientes'] ?? 0
+                        );
+                        ?>
                         <article class="tarjeta-actividad">
                             <p>
-                                <span class="estado estado-pendiente">
-                                    Pendiente
+                                <span class="estado <?php echo $estadoComentario === 2 ? 'estado-pendiente' : ''; ?>">
+                                    <?php echo escaparModeracionComentarios($nombreEstado); ?>
                                 </span>
+                                <?php if ($cantidadReportes > 0): ?>
+                                    <span class="etiqueta">
+                                        <?php echo $cantidadReportes; ?>
+                                        <?php echo $cantidadReportes === 1 ? 'reporte pendiente' : 'reportes pendientes'; ?>
+                                    </span>
+                                <?php endif; ?>
                             </p>
 
                             <h3>
@@ -301,6 +431,19 @@ require_once __DIR__ . '/componentes/cabecera.php';
                                 </p>
                             <?php endif; ?>
 
+                            <?php if ($cantidadReportes > 0): ?>
+                                <h4>Motivo o descripción del reporte</h4>
+                                <p>
+                                    <?php
+                                    echo nl2br(
+                                        escaparModeracionComentarios(
+                                            $comentario['motivos_reportes'] ?? ''
+                                        )
+                                    );
+                                    ?>
+                                </p>
+                            <?php endif; ?>
+
                             <p>
                                 <?php
                                 echo nl2br(
@@ -320,7 +463,8 @@ require_once __DIR__ . '/componentes/cabecera.php';
                             </p>
 
                             <div class="enlaces">
-                                <form method="POST">
+                                <?php if ($estadoComentario === 2): ?>
+                                    <form method="POST">
                                     <input
                                         type="hidden"
                                         name="csrf_token"
@@ -341,9 +485,9 @@ require_once __DIR__ . '/componentes/cabecera.php';
                                             Aprobar
                                         </button>
                                     </p>
-                                </form>
+                                    </form>
 
-                                <form method="POST">
+                                    <form method="POST">
                                     <input
                                         type="hidden"
                                         name="csrf_token"
@@ -367,7 +511,84 @@ require_once __DIR__ . '/componentes/cabecera.php';
                                             Ocultar
                                         </button>
                                     </p>
-                                </form>
+                                    </form>
+                                <?php elseif ($estadoComentario === 1): ?>
+                                    <form method="POST">
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?php echo escaparModeracionComentarios($csrf); ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="id_com"
+                                            value="<?php echo (int)$comentario['id_com']; ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="accion"
+                                            value="ocultar"
+                                        >
+                                        <p>
+                                            <button
+                                                class="boton boton-secundario"
+                                                type="submit"
+                                            >
+                                                Ocultar comentario
+                                            </button>
+                                        </p>
+                                    </form>
+                                <?php elseif ($estadoComentario === 3): ?>
+                                    <form method="POST">
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?php echo escaparModeracionComentarios($csrf); ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="id_com"
+                                            value="<?php echo (int)$comentario['id_com']; ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="accion"
+                                            value="restaurar"
+                                        >
+                                        <p>
+                                            <button class="boton" type="submit">
+                                                Restaurar comentario
+                                            </button>
+                                        </p>
+                                    </form>
+                                <?php endif; ?>
+                                <?php if ($cantidadReportes > 0): ?>
+                                    <form method="POST">
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?php echo escaparModeracionComentarios($csrf); ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="id_com"
+                                            value="<?php echo (int)$comentario['id_com']; ?>"
+                                        >
+                                        <input
+                                            type="hidden"
+                                            name="accion"
+                                            value="resolver_reporte"
+                                        >
+                                        <p>
+                                            <button
+                                                class="boton boton-secundario"
+                                                type="submit"
+                                            >
+                                                Marcar reportes como resueltos
+                                            </button>
+                                        </p>
+                                    </form>
+                                <?php endif; ?>
                             </div>
                         </article>
                     <?php endforeach; ?>

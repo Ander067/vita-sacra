@@ -259,6 +259,11 @@ $consultaPublicacion = $mysqli->prepare(
                 b.estatus = 'publicado'
                 AND b.version_publica IS NOT NULL
             )
+            OR
+            (
+                b.estatus = 'oculto'
+                AND b.version_publica IS NOT NULL
+            )
        )
      LIMIT 1"
 );
@@ -309,7 +314,7 @@ if (!$versionActual) {
 
 $tieneVersionPublica = $publicacion['version_publica'] !== null;
 $estadosPermitidos = $tieneVersionPublica
-    ? ['publicado', 'correccion', 'rechazado']
+    ? ['borrador', 'publicado', 'correccion', 'rechazado']
     : ['borrador', 'correccion'];
 
 if (!in_array($versionActual['estatus'], $estadosPermitidos, true)) {
@@ -658,7 +663,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 )
                 || (
                     $tienePublicacionAprobada
-                    && $blogBloqueado['estatus'] !== 'publicado'
+                    && !in_array(
+                        $blogBloqueado['estatus'],
+                        ['publicado', 'oculto'],
+                        true
+                    )
                 )
             ) {
                 throw new DomainException(
@@ -688,7 +697,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $estadosEditables = $tienePublicacionAprobada
-                ? ['publicado', 'correccion', 'rechazado']
+                ? ['borrador', 'publicado', 'correccion', 'rechazado']
                 : ['borrador', 'correccion'];
 
             if (!in_array($versionBloqueada['estatus'], $estadosEditables, true)) {

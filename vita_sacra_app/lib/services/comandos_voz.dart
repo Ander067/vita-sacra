@@ -1,7 +1,13 @@
 enum TipoComandoVoz {
+  activarModoComandos,
   seleccionarApartado,
   seleccionarCampo,
   iniciarDictado,
+  salirCampo,
+  borrarUno,
+  borrarTodo,
+  desplazarArriba,
+  desplazarAbajo,
   detener,
   cancelar,
   desconocido,
@@ -45,6 +51,25 @@ class AnalizadorComandosVoz {
       return const ComandoVoz(TipoComandoVoz.desconocido);
     }
 
+    if (normalized == 'seleccionar') {
+      return const ComandoVoz(TipoComandoVoz.activarModoComandos);
+    }
+    if (normalized == 'salir' || normalized == 'no') {
+      return const ComandoVoz(TipoComandoVoz.salirCampo);
+    }
+    if (normalized == 'borrar todo') {
+      return const ComandoVoz(TipoComandoVoz.borrarTodo);
+    }
+    if (normalized == 'borrar') {
+      return const ComandoVoz(TipoComandoVoz.borrarUno);
+    }
+    if (normalized == 'desplazar hacia arriba') {
+      return const ComandoVoz(TipoComandoVoz.desplazarArriba);
+    }
+    if (normalized == 'desplazar hacia abajo') {
+      return const ComandoVoz(TipoComandoVoz.desplazarAbajo);
+    }
+
     if (const {
       'detener dictado',
       'parar dictado',
@@ -68,6 +93,7 @@ class AnalizadorComandosVoz {
     }
     if (const {
       'dictar',
+      'redactar',
       'iniciar dictado',
       'empezar dictado',
     }.contains(normalized)) {

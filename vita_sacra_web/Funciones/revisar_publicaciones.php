@@ -258,6 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->get_result()
                 ->fetch_assoc();
             $bloqueoPublicacion->close();
+            $estatusPublicacionPrevio = $publicacion['estatus'] ?? '';
 
             $tieneVersionPublica = $publicacion
                 && $publicacion['version_publica'] !== null;
@@ -270,7 +271,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     )
                     || (
                         $tieneVersionPublica
-                        && $publicacion['estatus'] === 'publicado'
+                        && in_array(
+                            $publicacion['estatus'],
+                            ['publicado', 'oculto'],
+                            true
+                        )
                     )
                 );
 
@@ -496,10 +501,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     : (
                         $decision === 'correccion'
                             ? ($tieneVersionPublica
-                                ? 'correccion_publicada'
+                                    ? ($estatusPublicacionPrevio === 'oculto'
+                                        ? 'correccion_oculta'
+                                        : 'correccion_publicada')
                                 : 'correccion')
                             : ($tieneVersionPublica
-                                ? 'rechazada_publicada'
+                                    ? ($estatusPublicacionPrevio === 'oculto'
+                                        ? 'rechazada_oculta'
+                                        : 'rechazada_publicada')
                                 : 'rechazada')
                     )
             );
@@ -524,7 +533,9 @@ $mensajes = [
     'correccion' => 'La propuesta fue devuelta al autor para correcciones.',
     'rechazada' => 'La propuesta fue rechazada y no está disponible públicamente.',
     'correccion_publicada' => 'La versión enviada requiere correcciones; la versión pública anterior sigue visible.',
-    'rechazada_publicada' => 'La versión enviada fue rechazada; la versión pública anterior sigue visible.'
+    'rechazada_publicada' => 'La versión enviada fue rechazada; la versión pública anterior sigue visible.',
+    'correccion_oculta' => 'La versión requiere correcciones; la publicación permanece oculta mientras el autor trabaja en ella.',
+    'rechazada_oculta' => 'La versión fue rechazada y la publicación permanece oculta.'
 ];
 
 $mensajeRecibido = $_GET['mensaje'] ?? '';
@@ -567,7 +578,10 @@ $consultaPendientes = $mysqli->prepare(
        AND (
             (b.estatus = 'revision' AND b.version_publica IS NULL)
             OR
-            (b.estatus = 'publicado' AND b.version_publica IS NOT NULL)
+            (
+                b.estatus IN ('publicado', 'oculto')
+                AND b.version_publica IS NOT NULL
+            )
        )
      ORDER BY v.fecha ASC"
 );
@@ -618,7 +632,10 @@ if ($idBlog !== null) {
            AND v.estatus = 'revision'
            AND (
                 (b.estatus = 'revision' AND b.version_publica IS NULL)
-                OR (b.estatus = 'publicado' AND b.version_publica IS NOT NULL)
+                OR (
+                    b.estatus IN ('publicado', 'oculto')
+                    AND b.version_publica IS NOT NULL
+                )
            )
          LIMIT 1"
     );

@@ -496,18 +496,56 @@ if (campoGetLogin('registro') === '1') {
         <h1>Vita Sacra</h1>
         <p class="subtitulo">Accede a tu cuenta</p>
 
-        <details class="panel-apoyo-accesible" open>
+        <details class="panel-apoyo-accesible">
             <summary>Opciones de apoyo accesible</summary>
             <div class="controles-apoyo-accesible" role="group" aria-label="Opciones de lectura, dictado y seguimiento">
-                <button type="button" data-accesibilidad="lectura" role="switch" aria-checked="false">
+                <p>
+                    Estas ayudas son opcionales. La cámara y el micrófono solo
+                    solicitan permiso cuando activas su control; puedes
+                    apagarlos en cualquier momento.
+                </p>
+                <button
+                    type="button"
+                    data-accesibilidad="lectura"
+                    role="switch"
+                    aria-checked="false"
+                    aria-describedby="ayuda-lectura"
+                >
                     Lectura en voz alta
                 </button>
-                <button type="button" data-accesibilidad="dictado" role="switch" aria-checked="false">
+                <p id="ayuda-lectura">
+                    Lee en voz alta el texto de la página. No activa el micrófono.
+                </p>
+                <button
+                    type="button"
+                    data-accesibilidad="dictado"
+                    role="switch"
+                    aria-checked="false"
+                    aria-describedby="ayuda-dictado"
+                >
                     Dictado por voz
                 </button>
-                <button type="button" data-accesibilidad="ocular" role="switch" aria-checked="false">
+                <p id="ayuda-dictado">
+                    Tras iniciar el micrófono, di “seleccionar” y luego el
+                    nombre del campo u opción. “Redactar” dicta; “borrar”
+                    elimina un elemento; “borrar todo” pide confirmación;
+                    “salir” o “no” abandona el campo y “desplazar hacia
+                    arriba/abajo” mueve la página.
+                </p>
+                <button
+                    type="button"
+                    data-accesibilidad="ocular"
+                    role="switch"
+                    aria-checked="false"
+                    aria-describedby="ayuda-ocular"
+                >
                     Seguimiento ocular
                 </button>
+                <p id="ayuda-ocular">
+                    Estima la mirada y gestos localmente; al activarlo
+                    solicita permiso y comienza la calibración. La precisión
+                    depende de la cámara, la luz y la postura.
+                </p>
                 <p class="estado-ocular" role="status" aria-live="polite">Seguimiento desactivado.</p>
             </div>
         </details>

@@ -11,6 +11,33 @@ enum GestoSeguimiento { dobleParpadeo, asentimiento, negacion }
 
 enum DireccionObjetivo { izquierda, derecha, arriba, abajo }
 
+Offset? mapearCentroRostroACoordenadaUsuario(
+  double? x,
+  double? y, {
+  required bool reflejarHorizontalmente,
+}) {
+  if (x == null || y == null || !x.isFinite || !y.isFinite) return null;
+  final normalizedX = reflejarHorizontalmente ? 1 - x : x;
+  return Offset(
+    normalizedX.clamp(0.02, 0.98).toDouble(),
+    y.clamp(0.02, 0.98).toDouble(),
+  );
+}
+
+Offset suavizarObjetivoFacial(Offset? anterior, Offset siguiente) {
+  if (anterior == null) return siguiente;
+  final distancia = (siguiente - anterior).distance;
+  final alpha = distancia > 0.15
+      ? 0.65
+      : distancia > 0.04
+      ? 0.4
+      : 0.28;
+  return Offset(
+    anterior.dx + (siguiente.dx - anterior.dx) * alpha,
+    anterior.dy + (siguiente.dy - anterior.dy) * alpha,
+  );
+}
+
 class ReconocedorGestosSeguimiento {
   static const int _muestrasCalibracion = 12;
   static const int _muestrasNeutrasRearme = 4;
@@ -283,8 +310,9 @@ class SeguimientoOcularService {
   );
   final ValueNotifier<Offset?> posicionObjetivo = ValueNotifier<Offset?>(null);
   final ValueNotifier<double> progresoCalibracion = ValueNotifier<double>(0);
-  final ValueNotifier<bool> parpadeoDuranteCalibracion =
-      ValueNotifier<bool>(false);
+  final ValueNotifier<bool> parpadeoDuranteCalibracion = ValueNotifier<bool>(
+    false,
+  );
   final ReconocedorGestosSeguimiento reconocedor =
       ReconocedorGestosSeguimiento();
 
@@ -475,23 +503,23 @@ class SeguimientoOcularService {
       final yaw = face.headEulerAngleY;
       final x = face.boundingBox.center.dx / image.width;
       final y = face.boundingBox.center.dy / image.height;
-      final nuevoObjetivo = Offset(
-        (1 - x).clamp(0.02, 0.98).toDouble(),
-        y.clamp(0.02, 0.98).toDouble(),
+      final puntoDetectado = mapearCentroRostroACoordenadaUsuario(
+        x,
+        y,
+        reflejarHorizontalmente:
+            _camera?.description.lensDirection == CameraLensDirection.front,
       );
-      final anterior = posicionObjetivo.value;
-      posicionObjetivo.value = anterior == null
-          ? nuevoObjetivo
-          : Offset(
-              anterior.dx * 0.75 + nuevoObjetivo.dx * 0.25,
-              anterior.dy * 0.75 + nuevoObjetivo.dy * 0.25,
-            );
+      final nuevoObjetivo = puntoDetectado;
+      if (nuevoObjetivo == null) return;
+      posicionObjetivo.value = suavizarObjetivoFacial(
+        posicionObjetivo.value,
+        nuevoObjetivo,
+      );
       final ojosCerradosDuranteCalibracion =
           !reconocedor.calibrado &&
           (face.leftEyeOpenProbability ?? 1) < 0.25 &&
           (face.rightEyeOpenProbability ?? 1) < 0.25;
-      if (ojosCerradosDuranteCalibracion &&
-          !_ojosCerradosDuranteCalibracion) {
+      if (ojosCerradosDuranteCalibracion && !_ojosCerradosDuranteCalibracion) {
         _temporizadorIndicadorParpadeo?.cancel();
         parpadeoDuranteCalibracion.value = true;
         _temporizadorIndicadorParpadeo = Timer(

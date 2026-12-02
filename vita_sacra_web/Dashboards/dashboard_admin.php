@@ -35,6 +35,8 @@ $consultasEstadisticas = [
         "SELECT COUNT(*) AS total FROM blog",
     'publicadas' =>
         "SELECT COUNT(*) AS total FROM blog WHERE estatus = 'publicado'",
+    'ocultas' =>
+        "SELECT COUNT(*) AS total FROM blog WHERE estatus = 'oculto'",
     'revision' =>
         "SELECT COUNT(*) AS total
          FROM blog
@@ -44,10 +46,19 @@ $consultasEstadisticas = [
         "SELECT COUNT(*) AS total
          FROM comentarios
          WHERE estatus = 2",
+    'comentarios_totales' =>
+        "SELECT COUNT(*) AS total FROM comentarios",
     'reportes' =>
         "SELECT COUNT(*) AS total
          FROM reportes
-         WHERE estatus = 'pendiente'",
+         WHERE estatus = 'pendiente'
+           AND blog_id IS NOT NULL
+           AND com_id IS NULL",
+    'reportes_comentarios' =>
+        "SELECT COUNT(*) AS total
+         FROM reportes
+         WHERE estatus = 'pendiente'
+           AND com_id IS NOT NULL",
     'solicitudes' =>
         "SELECT COUNT(*) AS total
          FROM solicitudes_rol
@@ -202,6 +213,43 @@ function escaparDashboardAdmin($valor): string
                     </strong>
                     <small>Ir a la bandeja de revisión</small>
                 </a>
+
+                <a
+                    class="tarjeta-estadistica tarjeta-estadistica-enlace"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/gestionar_publicaciones.php?estado=ocultas"
+                >
+                    <p>Publicaciones ocultas</p>
+                    <strong class="valor-estadistica">
+                        <?php echo $estadisticas['ocultas']; ?>
+                    </strong>
+                    <small>Revisar o restaurar publicaciones</small>
+                </a>
+            </div>
+        </section>
+
+        <section class="seccion-admin" aria-labelledby="titulo-gestion-contenido">
+            <div class="encabezado-seccion-admin">
+                <div>
+                    <h2 id="titulo-gestion-contenido">Gestión de contenido</h2>
+                    <p>
+                        Publicaciones y comentarios activos, ocultos,
+                        reportados o pendientes.
+                    </p>
+                </div>
+            </div>
+            <div class="enlaces">
+                <a
+                    class="boton"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/gestionar_publicaciones.php"
+                >
+                    Administrar publicaciones
+                </a>
+                <a
+                    class="boton boton-secundario"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/moderar_comentarios.php?estado=todos"
+                >
+                    Ver todos los comentarios
+                </a>
             </div>
         </section>
 
@@ -321,10 +369,23 @@ function escaparDashboardAdmin($valor): string
             </div>
 
             <div class="actividad-admin">
-                <article class="tarjeta-actividad">
+                <a
+                    class="tarjeta-actividad"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/moderar_comentarios.php?estado=pendientes"
+                >
                     <p>Comentarios pendientes</p>
                     <strong><?php echo $estadisticas['comentarios']; ?></strong>
-                </article>
+                    <span>Revisar comentarios</span>
+                </a>
+
+                <a
+                    class="tarjeta-actividad"
+                    href="<?php echo escaparDashboardAdmin(RUTA_WEB); ?>/Funciones/moderar_comentarios.php?estado=todos"
+                >
+                    <p>Comentarios totales</p>
+                    <strong><?php echo $estadisticas['comentarios_totales']; ?></strong>
+                    <span>Ver comentarios y reportes pendientes (<?php echo $estadisticas['reportes_comentarios']; ?>)</span>
+                </a>
 
                 <a
                     class="tarjeta-actividad"

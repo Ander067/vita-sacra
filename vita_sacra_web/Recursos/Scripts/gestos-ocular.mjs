@@ -140,6 +140,14 @@ export function mapearMirada(mirada, calibracion) {
     };
 }
 
+export function orientarMirada(mirada, reflejarHorizontalmente) {
+    if (!mirada || !Number.isFinite(mirada.x) || !Number.isFinite(mirada.y)) return null;
+    return {
+        x: reflejarHorizontalmente ? 1 - mirada.x : mirada.x,
+        y: mirada.y
+    };
+}
+
 export function suavizarMirada(anterior, siguiente, milisegundos) {
     if (!siguiente || !Number.isFinite(siguiente.x) || !Number.isFinite(siguiente.y)) return null;
     if (!anterior || !Number.isFinite(anterior.x) || !Number.isFinite(anterior.y)) {
@@ -147,7 +155,7 @@ export function suavizarMirada(anterior, siguiente, milisegundos) {
     }
 
     var distancia = Math.hypot(siguiente.x - anterior.x, siguiente.y - anterior.y);
-    var alphaPorMuestra = distancia > 0.1 ? 0.9 : distancia > 0.025 ? 0.62 : 0.38;
+    var alphaPorMuestra = distancia > 0.1 ? 0.94 : distancia > 0.025 ? 0.78 : 0.5;
     var tiempo = Number.isFinite(milisegundos) ? Math.max(0, Math.min(250, milisegundos)) : 60;
     if (tiempo >= 250) return { x: siguiente.x, y: siguiente.y };
     var alpha = 1 - Math.pow(1 - alphaPorMuestra, tiempo / 60);

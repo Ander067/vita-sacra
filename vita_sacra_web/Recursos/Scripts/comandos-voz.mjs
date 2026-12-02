@@ -12,13 +12,20 @@ export function analizarComandoVoz(texto) {
     var comando = normalizarComando(texto);
     if (!comando) return { tipo: 'vacio' };
 
+    if (comando === 'seleccionar') return { tipo: 'activar_comandos' };
+    if (comando === 'salir' || comando === 'no') return { tipo: 'salir_campo' };
+    if (comando === 'borrar todo') return { tipo: 'borrar_todo' };
+    if (comando === 'borrar') return { tipo: 'borrar_uno' };
+    if (comando === 'desplazar hacia arriba') return { tipo: 'desplazar', direccion: 'arriba' };
+    if (comando === 'desplazar hacia abajo') return { tipo: 'desplazar', direccion: 'abajo' };
+
     if (/^(detener dictado|parar dictado|terminar dictado|detener|parar)$/.test(comando)) {
         return { tipo: 'detener' };
     }
     if (/^(cancelar|cancela|cancelar dictado)$/.test(comando)) {
         return { tipo: 'cancelar' };
     }
-    if (/^(dictar|iniciar dictado|comenzar dictado|empezar a dictar)$/.test(comando)) {
+    if (/^(redactar|dictar|iniciar dictado|comenzar dictado|empezar a dictar)$/.test(comando)) {
         return { tipo: 'dictar' };
     }
 

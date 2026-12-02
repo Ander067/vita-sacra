@@ -53,6 +53,9 @@ $mensajeRecibido = is_string($mensajeRecibido)
 if ($mensajeRecibido === 'ocultado') {
     $mensaje = 'La publicación se ocultó y la decisión quedó registrada.';
     $tipoMensaje = 'mensaje';
+} elseif ($mensajeRecibido === 'restaurado') {
+    $mensaje = 'La publicación volvió a estar disponible públicamente.';
+    $tipoMensaje = 'mensaje';
 } elseif ($mensajeRecibido === 'revision_enviada') {
     $mensaje = 'La publicación se envió a revisión.';
     $tipoMensaje = 'mensaje';
@@ -61,10 +64,17 @@ if ($mensajeRecibido === 'ocultado') {
     $tipoMensaje = 'mensaje-error';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST'
+    && (isset($_POST['eliminar']) || isset($_POST['restaurar']))
+) {
+    $accionModeracion = isset($_POST['restaurar'])
+        ? 'restaurar'
+        : 'ocultar';
+
     if (!$esAdministrador) {
         http_response_code(403);
-        exit('No tienes permisos para ocultar publicaciones.');
+        exit('No tienes permisos para moderar publicaciones.');
     }
 
     if (!verificarCSRF(postGestionPublicaciones('csrf_token'))) {
@@ -83,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
     if ($idRecibido === false) {
         $mensaje = 'La publicación seleccionada no es válida.';
         $tipoMensaje = 'mensaje-error';
-    } elseif ($observacion === '') {
+    } elseif ($accionModeracion === 'ocultar' && $observacion === '') {
         $mensaje = 'Escribe el motivo para ocultar la publicación.';
         $tipoMensaje = 'mensaje-error';
     } elseif (mb_strlen($observacion, 'UTF-8') > 5000) {
@@ -108,13 +118,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
                 ->fetch_assoc();
             $bloqueo->close();
 
+            $estatusRequerido = $accionModeracion === 'ocultar'
+                ? 'publicado'
+                : 'oculto';
             if (
-                !$publicacionBloqueada ||
-                $publicacionBloqueada['estatus'] !== 'publicado' ||
-                $publicacionBloqueada['version_publica'] === null
+                !$publicacionBloqueada
+                || $publicacionBloqueada['estatus'] !== $estatusRequerido
+                || $publicacionBloqueada['version_publica'] === null
             ) {
                 throw new DomainException(
-                    'Solo se pueden ocultar publicaciones que estén publicadas.'
+                    $accionModeracion === 'ocultar'
+                        ? 'Solo se pueden ocultar publicaciones que estén publicadas.'
+                        : 'Solo se pueden restaurar publicaciones ocultas con una versión pública.'
                 );
             }
 
@@ -149,7 +164,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
             }
 
             $idVersionPublica = (int)$versionPublica['id_version'];
-            $decision = 'oculta';
+            $decision = $accionModeracion === 'ocultar'
+                ? 'oculta'
+                : 'aprobada';
+            $observacionDecision = $observacion !== ''
+                ? $observacion
+                : 'Restaurada tras revisión administrativa.';
 
             $registrarDecision = $mysqli->prepare(
                 "INSERT INTO revisiones_blog
@@ -162,29 +182,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
                 $idVersionPublica,
                 $idUsuario,
                 $decision,
-                $observacion
+                $observacionDecision
             );
 
             $registrarDecision->execute();
             $registrarDecision->close();
 
-            $ocultar = $mysqli->prepare(
+            $estatusNuevo = $accionModeracion === 'ocultar'
+                ? 'oculto'
+                : 'publicado';
+            $actualizarEstado = $mysqli->prepare(
                 "UPDATE blog
-                 SET estatus = 'oculto'
+                 SET estatus = ?
                  WHERE id_blog = ?
-                   AND estatus = 'publicado'
+                   AND estatus = ?
                    AND version_publica = ?"
             );
 
-            $ocultar->bind_param(
-                'ii',
+            $actualizarEstado->bind_param(
+                'sisi',
+                $estatusNuevo,
                 $idPublicacionOcultar,
+                $estatusRequerido,
                 $numeroVersionPublica
             );
 
-            $ocultar->execute();
-            $actualizado = $ocultar->affected_rows === 1;
-            $ocultar->close();
+            $actualizarEstado->execute();
+            $actualizado = $actualizarEstado->affected_rows === 1;
+            $actualizarEstado->close();
 
             if (!$actualizado) {
                 throw new DomainException(
@@ -197,7 +222,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
             header(
                 'Location: '
                 . RUTA_WEB
-                . '/Funciones/gestionar_publicaciones.php?mensaje=ocultado',
+                . '/Funciones/gestionar_publicaciones.php?mensaje='
+                . ($accionModeracion === 'ocultar' ? 'ocultado' : 'restaurado'),
                 true,
                 303
             );
@@ -225,6 +251,26 @@ $buscar = is_string($buscarRecibido)
     ? trim(mb_substr($buscarRecibido, 0, 100, 'UTF-8'))
     : '';
 
+$estadoFiltroRecibido = $_GET['estado'] ?? 'todas';
+$estadoFiltro = is_string($estadoFiltroRecibido)
+    ? $estadoFiltroRecibido
+    : 'todas';
+$condicionesFiltro = [
+    'todas' => '1 = 1',
+    'activas' => "b.estatus = 'publicado'",
+    'ocultas' => "b.estatus = 'oculto'",
+    'revision' => "b.estatus IN ('revision', 'correccion')",
+    'reportadas' => "EXISTS (
+        SELECT 1
+        FROM reportes r_filtro
+        WHERE r_filtro.blog_id = b.id_blog
+          AND r_filtro.estatus = 'pendiente'
+    )"
+];
+if (!isset($condicionesFiltro[$estadoFiltro])) {
+    $estadoFiltro = 'todas';
+}
+
 $verTodas = $esAdministrador ? 1 : 0;
 $termino = $buscar;
 
@@ -239,12 +285,39 @@ $consulta = $mysqli->prepare(
         b.version_publica,
         b.fecha_publicacion,
         b.fecha_creacion,
-        c.nombre AS categoria
+        c.nombre AS categoria,
+        u.nom_usr AS autor,
+        (
+            SELECT v2.estatus
+            FROM versiones_blog v2
+            WHERE v2.blog_id = b.id_blog
+            ORDER BY v2.numero DESC
+            LIMIT 1
+        ) AS estado_version,
+        (
+            SELECT r_revision.observacion
+            FROM revisiones_blog r_revision
+            INNER JOIN versiones_blog v_revision
+                ON v_revision.id_version = r_revision.version_id
+            WHERE v_revision.blog_id = b.id_blog
+              AND r_revision.decision = 'oculta'
+            ORDER BY r_revision.fecha DESC, r_revision.id_revision DESC
+            LIMIT 1
+        ) AS motivo_ocultamiento,
+        (
+            SELECT COUNT(*)
+            FROM reportes r_pendiente
+            WHERE r_pendiente.blog_id = b.id_blog
+              AND r_pendiente.estatus = 'pendiente'
+        ) AS reportes_pendientes
      FROM blog b
+     INNER JOIN usuario u
+        ON u.id_usr = b.usr_id
      LEFT JOIN categorias c
         ON c.id_categoria = b.categoria_id
      WHERE (? = 1 OR b.usr_id = ?)
        AND (? = '' OR b.titulo LIKE CONCAT('%', ?, '%'))
+       AND {$condicionesFiltro[$estadoFiltro]}
      ORDER BY b.fecha_creacion DESC"
 );
 
@@ -349,6 +422,16 @@ $rolNavGlobal = (in_array('administrador', $rolesActuales, true) ? 'administrado
                 maxlength="100"
                 value="<?php echo escaparGestionPublicaciones($buscar); ?>"
             >
+            <?php if ($esAdministrador): ?>
+                <label for="estado">Filtrar publicaciones</label>
+                <select id="estado" name="estado">
+                    <option value="todas" <?php echo $estadoFiltro === 'todas' ? 'selected' : ''; ?>>Todas</option>
+                    <option value="activas" <?php echo $estadoFiltro === 'activas' ? 'selected' : ''; ?>>Activas</option>
+                    <option value="ocultas" <?php echo $estadoFiltro === 'ocultas' ? 'selected' : ''; ?>>Ocultas</option>
+                    <option value="revision" <?php echo $estadoFiltro === 'revision' ? 'selected' : ''; ?>>En revisión o corrección</option>
+                    <option value="reportadas" <?php echo $estadoFiltro === 'reportadas' ? 'selected' : ''; ?>>Con reportes pendientes</option>
+                </select>
+            <?php endif; ?>
             <button type="submit">Buscar</button>
         </form>
 
@@ -387,22 +470,31 @@ $rolNavGlobal = (in_array('administrador', $rolesActuales, true) ? 'administrado
 
                     $estadoEditable = in_array(
                         $estado,
-                        ['borrador', 'correccion'],
+                        ['borrador', 'correccion', 'publicado', 'oculto', 'rechazado'],
+                        true
+                    );
+                    $versionEditable = in_array(
+                        $publicacion['estado_version'],
+                        ['borrador', 'correccion', 'rechazado', 'publicado'],
                         true
                     );
 
-                    $puedeEditar = $estadoEditable
-                        && $sinVersionPublica
-                        && ($esAdministrador || $esPropietario);
+                    $puedeEditar = !$esAdministrador
+                        && $esPropietario
+                        && $estadoEditable
+                        && $versionEditable;
 
                     $puedeEnviarRevision = !$esAdministrador
                         && $tieneRolAutor
                         && $esPropietario
-                        && $estadoEditable
-                        && $sinVersionPublica;
+                        && in_array($estado, ['borrador', 'correccion', 'oculto'], true)
+                        && in_array($publicacion['estado_version'], ['borrador', 'correccion'], true);
 
                     $puedeOcultar = $esAdministrador
                         && $estado === 'publicado'
+                        && !$sinVersionPublica;
+                    $puedeRestaurar = $esAdministrador
+                        && $estado === 'oculto'
                         && !$sinVersionPublica;
 
                     $idCampoObservacion =
@@ -436,6 +528,37 @@ $rolNavGlobal = (in_array('administrador', $rolesActuales, true) ? 'administrado
                             ?>
                         </p>
 
+                        <?php if ($esAdministrador): ?>
+                            <p>
+                                Autor:
+                                <?php echo escaparGestionPublicaciones($publicacion['autor']); ?>
+                            </p>
+                            <?php if ((int)$publicacion['reportes_pendientes'] > 0): ?>
+                                <p>
+                                    <a href="<?php echo escaparGestionPublicaciones(RUTA_WEB); ?>/Funciones/gestionar_reportes.php">
+                                        <?php echo (int)$publicacion['reportes_pendientes']; ?> reporte(s) pendiente(s)
+                                    </a>
+                                </p>
+                            <?php endif; ?>
+                        <?php elseif ($estado === 'oculto'): ?>
+                            <div class="mensaje-error" role="status">
+                                <strong>Motivo de ocultamiento:</strong>
+                                <?php
+                                echo nl2br(
+                                    escaparGestionPublicaciones(
+                                        $publicacion['motivo_ocultamiento']
+                                            ?? 'Consulta el historial editorial para ver la observación.'
+                                    )
+                                );
+                                ?>
+                                <p>
+                                    Corrige el contenido y envíalo a revisión.
+                                    La publicación seguirá oculta hasta una
+                                    decisión editorial.
+                                </p>
+                            </div>
+                        <?php endif; ?>
+
                         <p>
                             Creada:
                             <?php
@@ -467,6 +590,22 @@ $rolNavGlobal = (in_array('administrador', $rolesActuales, true) ? 'administrado
                                 href="<?php echo escaparGestionPublicaciones(RUTA_WEB); ?>/Funciones/enviar_revision.php?id=<?php echo $idPublicacion; ?>"
                             >
                                 Enviar a revisión
+                            </a>
+                        <?php endif; ?>
+
+                        <?php if ($esAdministrador && $publicacion['version_publica'] !== null): ?>
+                            <a
+                                href="<?php echo escaparGestionPublicaciones(RUTA_WEB); ?>/Funciones/ver_publicacion.php?id=<?php echo $idPublicacion; ?>"
+                            >
+                                Ver publicación
+                            </a>
+                        <?php endif; ?>
+
+                        <?php if ($esAdministrador && $estado === 'revision'): ?>
+                            <a
+                                href="<?php echo escaparGestionPublicaciones(RUTA_WEB); ?>/Funciones/revisar_publicaciones.php?id=<?php echo $idPublicacion; ?>"
+                            >
+                                Revisar publicación
                             </a>
                         <?php endif; ?>
 
@@ -504,6 +643,40 @@ $rolNavGlobal = (in_array('administrador', $rolesActuales, true) ? 'administrado
                                     class="boton-secundario"
                                 >
                                     Ocultar publicación
+                                </button>
+                            </form>
+                        <?php endif; ?>
+
+                        <?php if ($puedeRestaurar): ?>
+                            <form
+                                method="POST"
+                                action="<?php echo escaparGestionPublicaciones(RUTA_WEB); ?>/Funciones/gestionar_publicaciones.php"
+                            >
+                                <input
+                                    type="hidden"
+                                    name="csrf_token"
+                                    value="<?php echo escaparGestionPublicaciones($csrf); ?>"
+                                >
+                                <input
+                                    type="hidden"
+                                    name="id_blog"
+                                    value="<?php echo $idPublicacion; ?>"
+                                >
+                                <label for="restaurar_<?php echo $idPublicacion; ?>">
+                                    Nota de restauración (opcional)
+                                </label>
+                                <textarea
+                                    id="restaurar_<?php echo $idPublicacion; ?>"
+                                    name="observacion"
+                                    maxlength="5000"
+                                    rows="2"
+                                ></textarea>
+                                <button
+                                    type="submit"
+                                    name="restaurar"
+                                    class="boton"
+                                >
+                                    Restaurar publicación
                                 </button>
                             </form>
                         <?php endif; ?>

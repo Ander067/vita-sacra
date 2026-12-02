@@ -28,7 +28,9 @@ sys.modules.setdefault("detoxify", detoxify_falso)
 
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
+import routers.moderacion as moderacion_reportes
 import routers.moderacion_texto as moderacion
 
 
@@ -132,6 +134,32 @@ class ModeracionTextoPruebas(unittest.TestCase):
 
         self.assertEqual(resultado.decision, "pendiente")
         self.assertEqual(resultado.resultado, "marcado")
+
+    def test_reporte_acepta_exactamente_un_objetivo(self):
+        publicacion = moderacion_reportes.ReporteRegistro(
+            blog_id=12,
+            motivo="Contenido incorrecto"
+        )
+        comentario = moderacion_reportes.ReporteRegistro(
+            com_id=34,
+            motivo="Comentario inapropiado"
+        )
+
+        self.assertEqual(publicacion.blog_id, 12)
+        self.assertIsNone(publicacion.com_id)
+        self.assertEqual(comentario.com_id, 34)
+        self.assertIsNone(comentario.blog_id)
+
+        for destino in (
+            {"blog_id": 12, "com_id": 34},
+            {},
+        ):
+            with self.subTest(destino=destino):
+                with self.assertRaises(ValidationError):
+                    moderacion_reportes.ReporteRegistro(
+                        motivo="Motivo válido",
+                        **destino
+                    )
 
     def test_fallo_tecnico_no_expone_detalles_del_modelo(self):
         detalle = moderacion.detalle_error_tecnico()

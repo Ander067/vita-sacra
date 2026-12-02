@@ -1,7 +1,11 @@
 
+param(
+    [string]$ApiBaseUrl
+)
+
 # ============================================================
 # VITA SACRA - INICIAR FLUTTER
-# Compatible con USB y depuracion inalambrica
+# Compatible con USB, depuracion inalambrica y API por LAN
 # ============================================================
 
 Write-Host ""
@@ -71,19 +75,34 @@ Write-Host ""
 Write-Host "Dispositivo seleccionado: $dispositivoID"
 Write-Host "Tipo de conexion: $($lista[$seleccion].Conexion)"
 
-# Configurar ADB Reverse para ambas conexiones.
-Write-Host ""
-Write-Host "Configurando conexion con FastAPI..."
+# Utilizar la API LAN indicada o conservar el flujo ADB Reverse existente.
+if (-not [string]::IsNullOrWhiteSpace($ApiBaseUrl)) {
+    $direccionApi = $null
+    $urlValida = [Uri]::TryCreate(
+        $ApiBaseUrl.Trim(),
+        [UriKind]::Absolute,
+        [ref]$direccionApi
+    )
+    if (-not $urlValida -or $direccionApi.Scheme -notin @('http', 'https') -or $direccionApi.IsLoopback) {
+        Write-Error "La dirección API debe ser una URL HTTP/HTTPS válida y accesible por LAN: $ApiBaseUrl"
+        exit 1
+    }
 
-adb -s $dispositivoID reverse tcp:8000 tcp:8000
+    $url = $ApiBaseUrl.Trim().TrimEnd('/')
+    Write-Host "Usando API por red LAN; no se configurara ADB Reverse."
+} else {
+    Write-Host ""
+    Write-Host "Configurando conexion con FastAPI mediante ADB Reverse..."
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "No se pudo configurar ADB Reverse."
-    exit 1
+    adb -s $dispositivoID reverse tcp:8000 tcp:8000
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "No se pudo configurar ADB Reverse."
+        exit 1
+    }
+
+    $url = "http://127.0.0.1:8000"
 }
-
-# Direccion que utilizara Flutter en el celular.
-$url = "http://127.0.0.1:8000"
 
 Write-Host "Conexion configurada correctamente."
 Write-Host "API: $url"

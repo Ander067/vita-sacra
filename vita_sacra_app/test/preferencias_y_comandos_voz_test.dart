@@ -23,6 +23,41 @@ void main() {
         AnalizadorComandosVoz.analizar('dictar').tipo,
         TipoComandoVoz.iniciarDictado,
       );
+      expect(
+        AnalizadorComandosVoz.analizar('redactar').tipo,
+        TipoComandoVoz.iniciarDictado,
+      );
+    });
+
+    test('reconoce el vocabulario de comandos con acción segura', () {
+      expect(
+        AnalizadorComandosVoz.analizar('seleccionar').tipo,
+        TipoComandoVoz.activarModoComandos,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('salir').tipo,
+        TipoComandoVoz.salirCampo,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('no').tipo,
+        TipoComandoVoz.salirCampo,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('borrar').tipo,
+        TipoComandoVoz.borrarUno,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('borrar todo').tipo,
+        TipoComandoVoz.borrarTodo,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('desplazar hacia arriba').tipo,
+        TipoComandoVoz.desplazarArriba,
+      );
+      expect(
+        AnalizadorComandosVoz.analizar('desplazar hacia abajo').tipo,
+        TipoComandoVoz.desplazarAbajo,
+      );
     });
 
     test('detener y cancelar no se interpretan como contenido dictado', () {
@@ -100,13 +135,13 @@ void main() {
       (clave) => clave.startsWith('vita_sacra_gestos_'),
     );
     final sufijoUsuario = claveGestos.substring('vita_sacra_gestos'.length);
-    for (final clave in preferencias
-        .getKeys()
-        .where(
-          (clave) =>
-              clave.endsWith(sufijoUsuario) && clave != claveGestos,
-        )
-        .toList()) {
+    for (final clave
+        in preferencias
+            .getKeys()
+            .where(
+              (clave) => clave.endsWith(sufijoUsuario) && clave != claveGestos,
+            )
+            .toList()) {
       await preferencias.remove(clave);
     }
     await preferencias.setBool(claveGestos, true);

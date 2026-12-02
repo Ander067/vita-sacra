@@ -107,6 +107,11 @@ $consultaPublicacion = $mysqli->prepare(
                 b.estatus = 'publicado'
                 AND b.version_publica IS NOT NULL
             )
+            OR
+            (
+                b.estatus = 'oculto'
+                AND b.version_publica IS NOT NULL
+            )
        )
      LIMIT 1"
 );
@@ -384,7 +389,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ||
                         (
                             $tieneVersionPublica &&
-                            $registro['estatus'] === 'publicado'
+                            in_array(
+                                $registro['estatus'],
+                                ['publicado', 'oculto'],
+                                true
+                            )
                         )
                     );
 
