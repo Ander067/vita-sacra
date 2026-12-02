@@ -113,7 +113,8 @@ body.tema-daltonico {
     min-width: 0;
     padding: 8px 60px 8px 10px;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
+    word-break: normal;
 }
 
 .panel-accesibilidad-cuenta button[role="switch"]::before,
@@ -1645,15 +1646,26 @@ body.texto-muy-grande .tarjeta {
 
 .controles-apoyo-accesible {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 0 12px 12px;
 }
 
 .controles-apoyo-accesible button {
+    width: 100%;
+    min-width: 0;
     min-height: 48px;
     padding-inline: 8px;
-    font-size: 0.82rem;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.controles-apoyo-accesible .resumen-apoyo-accesible,
+.controles-apoyo-accesible .estado-ocular,
+.controles-apoyo-accesible .estado-dictado-voz {
+    margin: 2px 0;
+    overflow-wrap: break-word;
+    line-height: 1.4;
 }
 
 .estado-ocular {
@@ -1761,6 +1773,43 @@ body.texto-muy-grande .tarjeta {
     border-radius: var(--radio);
     background: var(--superficie);
     color: var(--texto);
+}
+
+.dialogo-ayuda-accesibilidad {
+    width: min(520px, calc(100vw - 32px));
+    max-height: min(720px, calc(100vh - 32px));
+    max-height: min(720px, calc(100dvh - 32px));
+    margin: auto;
+    padding: 20px;
+    overflow-y: auto;
+    border: 1px solid var(--bordes);
+    border-radius: var(--radio);
+    background: var(--superficie);
+    color: var(--texto);
+}
+
+.dialogo-ayuda-accesibilidad::backdrop {
+    background: rgb(10 25 35 / 65%);
+}
+
+.dialogo-ayuda-accesibilidad h2 {
+    margin-top: 0;
+}
+
+.contenido-ayuda-accesibilidad h3 {
+    margin: 16px 0 4px;
+    font-size: 1rem;
+}
+
+.contenido-ayuda-accesibilidad p {
+    margin: 4px 0;
+    line-height: 1.5;
+}
+
+.acciones-ayuda-accesibilidad {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 18px;
 }
 
 .dialogo-consentimiento-ocular::backdrop {

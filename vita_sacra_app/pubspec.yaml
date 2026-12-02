@@ -39,8 +39,8 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_tts: ^4.2.3
   camera: ^0.12.2
-  google_mlkit_face_detection: ^1.0.3
   speech_to_text: ^7.3.0
+  mediapipe_face_mesh: ^3.4.0
   
 
 # Dependencias de desarrollo.

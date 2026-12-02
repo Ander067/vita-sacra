@@ -92,8 +92,9 @@ class AvisoPrivacidadView extends StatelessWidget {
               contenido:
                   'Los controles por gestos usan la cámara frontal solo '
                   'después de activarlos y aceptar el consentimiento. El '
-                  'análisis facial se hace en el dispositivo para detectar la '
-                  'posición aproximada del rostro y parpadeos; la app no '
+                  'análisis se hace en el dispositivo para detectar los iris, '
+                  'estimar la dirección de la mirada y reconocer parpadeos; '
+                  'la app no '
                   'guarda ni envía las imágenes a su API. Puedes detenerla o '
                   'pausarla en Configuración; al desactivar gestos o retirar '
                   'el consentimiento, la cámara se detiene. Los comandos de '

@@ -207,6 +207,41 @@
         });
     });
 
+    var botonAyudaAccesibilidad = document.querySelector('[data-ayuda-accesibilidad]');
+    var dialogoAyudaAccesibilidad = document.getElementById('ayuda-accesibilidad-login');
+    var botonCerrarAyudaAccesibilidad = dialogoAyudaAccesibilidad &&
+        dialogoAyudaAccesibilidad.querySelector('[data-cerrar-ayuda-accesibilidad]');
+    if (botonAyudaAccesibilidad && dialogoAyudaAccesibilidad && botonCerrarAyudaAccesibilidad) {
+        function cerrarAyudaAccesibilidad() {
+            if (typeof dialogoAyudaAccesibilidad.close === 'function') {
+                dialogoAyudaAccesibilidad.close();
+            } else {
+                dialogoAyudaAccesibilidad.removeAttribute('open');
+                botonAyudaAccesibilidad.setAttribute('aria-expanded', 'false');
+                botonAyudaAccesibilidad.focus();
+            }
+        }
+
+        botonAyudaAccesibilidad.setAttribute('aria-expanded', 'false');
+        botonAyudaAccesibilidad.addEventListener('click', function () {
+            if (typeof dialogoAyudaAccesibilidad.showModal === 'function') {
+                dialogoAyudaAccesibilidad.showModal();
+            } else {
+                dialogoAyudaAccesibilidad.setAttribute('open', 'open');
+            }
+            botonAyudaAccesibilidad.setAttribute('aria-expanded', 'true');
+            botonCerrarAyudaAccesibilidad.focus();
+        });
+        botonCerrarAyudaAccesibilidad.addEventListener('click', cerrarAyudaAccesibilidad);
+        dialogoAyudaAccesibilidad.addEventListener('close', function () {
+            botonAyudaAccesibilidad.setAttribute('aria-expanded', 'false');
+            botonAyudaAccesibilidad.focus();
+        });
+        dialogoAyudaAccesibilidad.addEventListener('click', function (evento) {
+            if (evento.target === dialogoAyudaAccesibilidad) cerrarAyudaAccesibilidad();
+        });
+    }
+
     var lecturaActivada = leerClave(claveLectura, ['1']) === '1';
     var botonLectura = document.querySelector('[data-accesibilidad="lectura"]');
     if (botonLectura) botonLectura.setAttribute('aria-pressed', lecturaActivada ? 'true' : 'false');
@@ -524,10 +559,15 @@
         reconocimientoVoz.interimResults = false;
 
         reconocimientoVoz.onstart = function () {
+            var modos = utilidadesComandosVoz.prepararModosVoz({
+                modoDictado: modoDictadoVoz,
+                modoComandos: modoComandosVoz
+            }, inicioReconocimientoVozEnCurso);
+            modoDictadoVoz = modos.modoDictado;
+            modoComandosVoz = modos.modoComandos;
             inicioReconocimientoVozEnCurso = false;
             escuchaVozActiva = true;
             actualizarBotonDictado();
-            modoComandosVoz = false;
             actualizarEstadoDictado('Escuchando. Di “seleccionar” para activar comandos. El navegador reconoce la voz; Vita Sacra no graba ni guarda audio.');
         };
         reconocimientoVoz.onresult = function (evento) {
@@ -1253,10 +1293,9 @@
 
             utilidadesGestosOculares = await importarModuloTema('./gestos-ocular.mjs');
             if (solicitud !== solicitudSeguimientoOcular) return;
-            var detector = await vision.FaceLandmarker.createFromOptions(files, {
+            var detector = await utilidadesGestosOculares.crearDetectorConFallback(vision, files, {
                 baseOptions: {
-                    modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-                    delegate: 'GPU'
+                    modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
                 },
                 runningMode: 'VIDEO',
                 numFaces: 1,

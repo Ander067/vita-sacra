@@ -8,6 +8,16 @@ export function normalizarComando(texto) {
         .trim();
 }
 
+export function prepararModosVoz(modos, inicioManual) {
+    if (inicioManual) {
+        return { modoDictado: false, modoComandos: false };
+    }
+    return {
+        modoDictado: !!(modos && modos.modoDictado),
+        modoComandos: !!(modos && modos.modoComandos)
+    };
+}
+
 export function analizarComandoVoz(texto) {
     var comando = normalizarComando(texto);
     if (!comando) return { tipo: 'vacio' };

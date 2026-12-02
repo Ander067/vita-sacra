@@ -76,6 +76,17 @@ void main() {
     });
   });
 
+  test('evita programar varios reinicios para una sola escucha', () {
+    final guardia = GuardiaReinicioVoz();
+
+    expect(guardia.programar(), isTrue);
+    expect(guardia.programar(), isFalse);
+    guardia.confirmarEscucha();
+    expect(guardia.programar(), isTrue);
+    guardia.cancelar();
+    expect(guardia.programar(), isTrue);
+  });
+
   testWidgets('las preferencias de accesibilidad se aíslan por cuenta', (
     tester,
   ) async {
