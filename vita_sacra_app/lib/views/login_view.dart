@@ -1695,7 +1695,7 @@ class _LoginViewState extends State<LoginView> {
                 top: top,
                 child: IgnorePointer(
                   child: Semantics(
-                    label: 'Objetivo aproximado de cámara',
+                    label: 'Puntero de mirada estimada',
                     child: Container(
                       width: 24,
                       height: 24,
